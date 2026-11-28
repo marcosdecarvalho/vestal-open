@@ -1,0 +1,20 @@
+/**
+ * Vestal private Worker configuration.
+ *
+ * The Worker name and compatibility date are intentionally explicit so that
+ * Work can verify the hosted target before deployment. `DATABASE_URL` is a
+ * server-only secret and must not be added here as a plaintext variable.
+ *
+ * https://developers.cloudflare.com/workers/wrangler/configuration/
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vestal",
+  "compatibility_date": "2026-11-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "@tanstack/react-start/server-entry",
+  "observability": {
+    "enabled": true
+  },
+  "upload_source_maps": true
+}
