@@ -1,0 +1,39 @@
+# Secrets / local environment
+.secrets/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.neon
+.wrangler/
+.mcp.json
+.cursor/mcp.json
+.vscode/mcp.json
+
+# Common local/runtime state.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+node_modules/
+.cache/
+.tmp/
+coverage/
+dist/
+dist-ssr/
+build/
+.output/
+.tanstack/
+.vinxi/
+.nitro/
+*.tsbuildinfo
+worker-configuration.d.ts
+
+# Editors / OS
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
