@@ -63,7 +63,7 @@ export function codeEntryPage(locale: InterfaceLocale, next: string, invalid: bo
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(text.title)}</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f5f7f6;color:#152b26}main{max-width:28rem;margin:10vh auto;padding:2rem;background:#fff;border:1px solid #cbd8d3;border-radius:12px}label{display:block;margin:1rem 0 .35rem}input{width:100%;box-sizing:border-box;padding:.6rem;font:inherit}button{margin-top:1rem;padding:.6rem 1.2rem;font:inherit;cursor:pointer}.error{color:#8a2418}.notice{font-size:.875rem;opacity:.8;margin-top:1.5rem}</style>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f5f7f6;color:#152b26}main{max-width:28rem;margin:10vh auto;padding:2rem;background:#fff;border:1px solid #cbd8d3;border-radius:12px}label{display:block;margin:1rem 0 .35rem}input{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #a99d8b;border-radius:8px;font:inherit}button{margin-top:1rem;padding:.65rem 1.2rem;border:0;border-radius:8px;background:#1f6b5a;color:#fffdf8;font:inherit;font-weight:650;cursor:pointer}button:hover{filter:brightness(1.08)}button:focus-visible{outline:3px solid #0b5cad;outline-offset:2px}.error{color:#8a2418}.notice{font-size:.875rem;opacity:.8;margin-top:1.5rem}</style>
 </head>
 <body>
 <main>
@@ -94,7 +94,7 @@ ${invalid ? `<p class="error" role="alert">${escapeHtml(text.error)}</p>` : ''}
 /** Offline document navigation returns no application content at all. */
 export function blankPage(): Response {
   return new Response(
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"></head><body></body></html>',
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="robots" content="noindex"></head><body></body></html>',
     {
       status: 200,
       headers: {

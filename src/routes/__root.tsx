@@ -4,7 +4,7 @@ import {
   createRootRoute,
   useRouteContext,
 } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { AppShell } from '../components/AppShell'
 import { readRequestLocale, type RootContext } from '../i18n/request-locale'
 import appCss from '../styles.css?url'
@@ -38,6 +38,12 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
   const { locale } = useRouteContext({ from: '__root__' }) as RootContext
+
+  // The server renders the language; hydration keeps it authoritative even when
+  // a browser or client-side navigation bypasses the initial document.
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
 
   return (
     <html lang={locale}>

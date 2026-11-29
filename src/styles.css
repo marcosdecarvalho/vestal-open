@@ -1022,11 +1022,46 @@ h1 {
   font-size: 0.84rem;
 }
 
-button,
 input,
 select,
 textarea {
   font: inherit;
+}
+
+/* One visual language for every unclassed action, including studio headers and
+   patient report controls. Classed variants above keep their own treatment. */
+button {
+  appearance: none;
+  min-height: 2.35rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-accent-ink);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    filter var(--duration-fast) var(--ease);
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+button:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .studio-card button {
@@ -1082,6 +1117,26 @@ textarea {
   margin-bottom: var(--space-2);
   font-size: 0.78rem;
   color: var(--color-ink-soft);
+}
+
+.studio-devtools {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.studio-devtools summary {
+  color: var(--color-accent-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.studio-devtools > p {
+  margin: var(--space-2) 0 var(--space-3);
+  color: var(--color-muted);
+  font-size: 0.78rem;
 }
 
 .studio-adapter__meta {
@@ -1183,10 +1238,27 @@ textarea {
   cursor: grabbing;
 }
 
+.studio-graph__viewport:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+.studio-graph__controls button {
+  min-width: 2.25rem;
+}
+
 .pedigree-svg {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.pedigree-generation {
+  fill: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .pedigree-union {
@@ -1271,8 +1343,12 @@ textarea {
 
 .pedigree-node__name {
   fill: var(--color-ink);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-linejoin: round;
+  stroke-width: 4px;
 }
 
 .pedigree-node__marker {
@@ -1770,8 +1846,17 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .studio-graph__controls {
+    gap: var(--space-2);
+  }
+
+  .studio-graph__controls button {
+    font-size: 0.8rem;
+    padding-inline: var(--space-2);
+  }
+
   .studio-graph__viewport {
-    height: 320px;
+    height: 360px;
   }
 
   .review-item dl {
@@ -1786,6 +1871,7 @@ textarea {
   .studio__header-actions,
   .studio-card button,
   .studio-card fieldset,
+  .studio-devtools,
   .studio-adapter__controls,
   .studio-feedback,
   .review-item__actions,
@@ -1853,6 +1939,28 @@ textarea {
 .workspace-loading {
   padding: var(--space-8) 0;
   color: var(--color-muted);
+}
+
+/* Print-only provenance; the screen already shows the scope notices. */
+.print-watermark {
+  display: none;
+}
+
+.workspace-feedback--load {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workspace-export__status {
+  display: inline-flex;
+  margin: 0 0 var(--space-3);
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
 .workspace {
@@ -2131,6 +2239,12 @@ textarea {
 .workspace-case__revision {
   font-size: 0.85rem;
   color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.workspace-code-list code,
+.workspace-facts dd {
+  overflow-wrap: anywhere;
 }
 
 .workspace-case__revision {
@@ -2308,6 +2422,19 @@ textarea {
     flex-direction: column;
     align-items: flex-start;
   }
+
+  .workspace-case-list {
+    gap: var(--space-1);
+  }
+
+  .workspace-case {
+    gap: 0.15rem;
+    padding: var(--space-2);
+  }
+
+  .workspace-case__reference {
+    font-size: 0.9rem;
+  }
 }
 
 @media print {
@@ -2326,8 +2453,26 @@ textarea {
     display: none !important;
   }
 
+  .print-watermark {
+    position: fixed;
+    top: 48%;
+    left: 50%;
+    z-index: 0;
+    display: block;
+    transform: translate(-50%, -50%) rotate(-24deg);
+    color: #333;
+    font-family: var(--font-display);
+    font-size: 26pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0.12;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .workspace-dashboard,
   .workspace-card {
+    position: relative;
     break-inside: avoid;
     box-shadow: none;
   }
@@ -2364,6 +2509,18 @@ textarea {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin: 0.75rem 0;
+}
+
+.patient-actions button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.patient-loading {
+  margin: 0.75rem 0;
+  color: var(--color-muted);
+  font-size: 0.86rem;
 }
 
 .patient-facts {
@@ -2409,9 +2566,9 @@ textarea {
   list-style: disc;
 }
 
-.patient-inbox li {
-  display: grid;
-  gap: 0.15rem;
+.patient-inbox li,
+.patient-report .patient-list li,
+.patient-report .patient-summary li {
   overflow-wrap: anywhere;
 }
 
@@ -2432,10 +2589,34 @@ textarea {
 }
 
 .patient-report-unavailable {
-  border: 2px solid #a33;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  border: 2px solid var(--color-warm);
   border-radius: 0.5rem;
   margin: 1rem 0;
   padding: 0.75rem;
+  background: var(--color-warm-soft);
+  color: var(--color-warm-ink);
+}
+
+.patient-report__status {
+  display: inline-flex;
+  margin-top: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-ink-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.patient-report__status[data-source='submitted'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
 }
 
 .patient-report__header {
@@ -2461,6 +2642,8 @@ textarea {
   .patient-grid,
   .patient-reset,
   .patient-actions,
+  .patient-loading,
+  .patient-report-unavailable,
   .studio:not(.review),
   .studio-card {
     display: none !important;
@@ -2468,8 +2651,27 @@ textarea {
 
   .patient-report {
     border: 0;
+    border-top: 3pt solid #333;
     padding: 0;
     break-before: page;
+  }
+
+  .patient-report[data-source='draft'] {
+    border-top-style: dashed;
+  }
+
+  .patient-report[data-source='submitted'] {
+    border-top-color: #205b86;
+  }
+
+  .patient-watermark,
+  .patient-report__status {
+    color: #222;
+    background: none;
+  }
+
+  .patient-report__status {
+    border: 1pt solid #555;
   }
 
   .patient-report__section,

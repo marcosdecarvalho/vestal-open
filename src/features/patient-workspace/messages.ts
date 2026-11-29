@@ -37,12 +37,14 @@ export const patientPtBR = {
   'patient.reportSource': 'Tipo de relatório',
   'patient.reportSource.draft': 'Rascunho salvo mais recente',
   'patient.reportSource.submitted': 'Revisão enviada congelada',
-  'patient.showSubmitted': 'Ver revisão enviada',
+  'patient.showSubmitted': 'Abrir última revisão enviada',
   'patient.reportUnavailable':
     'A revisão solicitada não está disponível. Nenhuma outra revisão foi usada no lugar dela.',
   'patient.assessmentRevision': 'Avaliação e revisão',
   'patient.generatedAt': 'Gerado em',
   'patient.interfaceLocale': 'Idioma de apresentação',
+  'patient.interfaceLocale.pt-BR': 'Português (Brasil)',
+  'patient.interfaceLocale.en-US': 'Inglês (Estados Unidos)',
   'patient.jurisdiction': 'Jurisdição das orientações',
   'patient.population': 'População de referência do modelo',
   'patient.summaryTitle': 'Snapshot confirmado',
@@ -78,6 +80,7 @@ export const patientPtBR = {
   'patient.guidancePath.incomplete-inputs': 'Informações incompletas',
   'patient.guidancePath.out-of-scope': 'Fora do escopo desta orientação',
   'patient.guidanceSources': 'Fontes da orientação',
+  'patient.guidanceReasons': 'Motivos da orientação',
   'patient.reviewRequired': 'Revisão profissional necessária',
   'patient.bcratUnavailable':
     'BCRAT indisponível: sem números, tabelas de referência ou probabilidades nesta demonstração.',
@@ -110,6 +113,16 @@ export const patientPtBR = {
   'patient.reset': 'Encerrar e limpar rascunho',
   'patient.resetDone': 'Sessão encerrada. O caso enviado permanece registrado.',
   'patient.feedbackReady': 'Pronto para salvar uma revisão.',
+  'patient.loadFailure': 'Não foi possível carregar a sessão sintética. Tente novamente.',
+  'patient.retryLoad': 'Tentar carregar novamente',
+  'patient.loadingReport': 'Preparando o relatório…',
+  'patient.loadingDraft': 'Abrindo rascunho…',
+  'patient.loadingSubmitted': 'Abrindo cópia enviada…',
+  'patient.sharing': 'Compartilhando…',
+  'patient.refreshingInbox': 'Atualizando caixa de entrada…',
+  'patient.reportRetry': 'Tentar novamente',
+  'patient.reportStatus.draft': 'Rascunho salvo — revisão editável',
+  'patient.reportStatus.submitted': 'Revisão enviada — cópia congelada',
 } as const
 
 export type PatientMessageKey = keyof typeof patientPtBR
@@ -150,12 +163,14 @@ export const patientEnUS = {
   'patient.reportSource': 'Report type',
   'patient.reportSource.draft': 'Latest saved draft',
   'patient.reportSource.submitted': 'Frozen submitted revision',
-  'patient.showSubmitted': 'View submitted revision',
+  'patient.showSubmitted': 'Open latest submitted revision',
   'patient.reportUnavailable':
     'The requested revision is unavailable. No other revision was substituted.',
   'patient.assessmentRevision': 'Assessment and revision',
   'patient.generatedAt': 'Generated at',
   'patient.interfaceLocale': 'Presentation language',
+  'patient.interfaceLocale.pt-BR': 'Portuguese (Brazil)',
+  'patient.interfaceLocale.en-US': 'English (United States)',
   'patient.jurisdiction': 'Guideline jurisdiction',
   'patient.population': 'Model reference population',
   'patient.summaryTitle': 'Confirmed snapshot',
@@ -191,6 +206,7 @@ export const patientEnUS = {
   'patient.guidancePath.incomplete-inputs': 'Incomplete information',
   'patient.guidancePath.out-of-scope': 'Outside this guidance scope',
   'patient.guidanceSources': 'Guidance sources',
+  'patient.guidanceReasons': 'Guidance reasons',
   'patient.reviewRequired': 'Professional review required',
   'patient.bcratUnavailable':
     'BCRAT unavailable: no numbers, reference tables or probabilities in this demonstration.',
@@ -223,6 +239,16 @@ export const patientEnUS = {
   'patient.reset': 'End and clear draft',
   'patient.resetDone': 'Session ended. The submitted case remains recorded.',
   'patient.feedbackReady': 'Ready to save a revision.',
+  'patient.loadFailure': 'The synthetic session could not be loaded. Try again.',
+  'patient.retryLoad': 'Try loading again',
+  'patient.loadingReport': 'Preparing the report…',
+  'patient.loadingDraft': 'Opening draft…',
+  'patient.loadingSubmitted': 'Opening submitted copy…',
+  'patient.sharing': 'Sharing…',
+  'patient.refreshingInbox': 'Refreshing inbox…',
+  'patient.reportRetry': 'Try again',
+  'patient.reportStatus.draft': 'Saved draft — editable revision',
+  'patient.reportStatus.submitted': 'Submitted revision — frozen copy',
 } as const satisfies PatientMessageDictionary
 
 export const patientMessages: Record<Locale, PatientMessageDictionary> = {

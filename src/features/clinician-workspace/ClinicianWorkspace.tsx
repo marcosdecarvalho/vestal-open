@@ -4,6 +4,14 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ScopeNotices } from '../../components/ScopeNotices'
 import { useLocale } from '../../i18n/use-locale'
 import {
+  conceptLabel,
+  fhsItemLabel,
+  fhsOutcomeLabel,
+  guidancePathLabel,
+  rationaleLabel,
+  relationshipKindLabel,
+} from '../../i18n/domain-labels'
+import {
   mutate as mutateRequest,
   nextIdempotencyKey,
   provision as provisionRequest,
@@ -20,6 +28,7 @@ import {
   workspaceT,
   type WorkspaceMessageKey,
 } from './messages'
+import { personLabel } from '../pedigree-studio/person-labels'
 import {
   EMPTY_FILTERS,
   restoreFilters,
@@ -91,6 +100,7 @@ export function ClinicianWorkspace() {
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const [loadError, setLoadError] = useState<WorkspaceMessageKey | null>(null)
   const [credentials, setCredentials] = useState<
     readonly { actorId: string; passphrase: string }[]
   >([])
@@ -129,14 +139,25 @@ export function ClinicianWorkspace() {
       }
       if (result.ok) {
         setWorkspace(result.data)
+        setLoadError((current) =>
+          current === 'workspace.workspaceError' ? null : current,
+        )
         if (result.data.cases.length === 0) {
           setSelectedId(null)
           setDetail(null)
         }
+      } else {
+        setLoadError('workspace.workspaceError')
       }
     })
     void readInbox().then((result) => {
-      if (active && result.ok) setInbox(result.data.items)
+      if (!active) return
+      if (result.ok) {
+        setInbox(result.data.items)
+        setLoadError((current) => (current === 'workspace.inboxError' ? null : current))
+      } else {
+        setLoadError('workspace.inboxError')
+      }
     })
     return () => {
       active = false
@@ -273,6 +294,12 @@ export function ClinicianWorkspace() {
     })
   }
 
+  const retryLoad = (): void => {
+    if (busy) return
+    setLoadError(null)
+    setReloadToken((token) => token + 1)
+  }
+
   if (session.status === 'loading') {
     return (
       <main id="main" className="page shell page--workspace">
@@ -290,6 +317,9 @@ export function ClinicianWorkspace() {
         <h1>{t('workspace.title')}</h1>
         <p className="lede">{t('workspace.subtitle')}</p>
         <span className="badge badge--available">{t('workspace.scope')}</span>
+        <p className="print-watermark" aria-hidden="true">
+          {t('workspace.print.watermark')}
+        </p>
       </header>
 
       <ScopeNotices />
@@ -355,6 +385,14 @@ export function ClinicianWorkspace() {
             <p className="workspace-feedback" data-kind={feedback.kind} role="status">
               {t(feedback.key)}
             </p>
+          )}
+          {loadError !== null && (
+            <div className="workspace-feedback workspace-feedback--load" data-kind="error" role="alert">
+              <span>{t(loadError)}</span>
+              <button type="button" onClick={retryLoad} disabled={busy}>
+                {t('workspace.retryLoad')}
+              </button>
+            </div>
           )}
 
           {session.actor.role === 'owner' && (
@@ -780,6 +818,9 @@ export function ClinicianWorkspace() {
           {snapshot !== null && (
             <section className="workspace-card workspace-export" aria-labelledby="workspace-export-heading">
               <h2 id="workspace-export-heading">{t('workspace.export.title')}</h2>
+              <p className="workspace-export__status">
+                {t('workspace.export.source')}: {t('workspace.export.source.submitted')}
+              </p>
               <dl className="workspace-facts">
                 <div>
                   <dt>{t('workspace.export.watermark')}</dt>
@@ -815,11 +856,11 @@ export function ClinicianWorkspace() {
                     </div>
                     <div>
                       <dt>{t('workspace.evidence.outcome')}</dt>
-                      <dd>{snapshot.evidence.report.fhs7.outcome}</dd>
+                      <dd>{fhsOutcomeLabel(snapshot.evidence.report.fhs7.outcome, locale)}</dd>
                     </div>
                     <div>
                       <dt>{t('workspace.evidence.guidance')}</dt>
-                      <dd>{snapshot.evidence.report.guidance.path}</dd>
+                      <dd>{guidancePathLabel(snapshot.evidence.report.guidance.path, locale)}</dd>
                     </div>
                   </dl>
                   <h4>{t('workspace.evidence.pedigree')}</h4>
@@ -828,7 +869,10 @@ export function ClinicianWorkspace() {
                       ? <li>{t('workspace.detail.none')}</li>
                       : snapshot.evidence.report.pedigree.map((person) => (
                           <li key={person.id}>
-                            {person.displayName} · {person.relationshipCodes.join(', ') || '—'}
+                            {personLabel(person, locale)} ·{' '}
+                            {person.relationshipCodes
+                              .map((code) => relationshipKindLabel(code, locale))
+                              .join(', ') || '—'}
                           </li>
                         ))}
                   </ul>
@@ -838,7 +882,7 @@ export function ClinicianWorkspace() {
                       ? <li>{t('workspace.detail.none')}</li>
                       : snapshot.evidence.report.facts.map((fact) => (
                           <li key={`${fact.concept}:${fact.revision}`}>
-                            <code>{fact.concept}</code> · {fact.original}
+                            {conceptLabel(fact.concept, locale)} · {fact.original}
                           </li>
                         ))}
                   </ul>
@@ -847,7 +891,9 @@ export function ClinicianWorkspace() {
                     {snapshot.evidence.report.fhs7.items.length === 0
                       ? <li>{t('workspace.detail.none')}</li>
                       : snapshot.evidence.report.fhs7.items.map((item) => (
-                          <li key={item.id}><code>{item.id}</code> · {item.rationaleCode}</li>
+                          <li key={item.id}>
+                            {fhsItemLabel(item.id, locale)} · {rationaleLabel(item.rationaleCode, locale)}
+                          </li>
                         ))}
                   </ul>
                 </>

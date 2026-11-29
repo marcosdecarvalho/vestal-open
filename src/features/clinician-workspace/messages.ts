@@ -163,6 +163,12 @@ export const workspacePtBR = {
   'workspace.evidence.unavailable': 'Evidência indisponível',
   'workspace.evidence.none': 'Nenhuma revisão enviada.',
   'workspace.print.note': 'A impressão usa o estado atual do navegador.',
+  'workspace.print.watermark': 'Demonstração sintética — não é documento clínico',
+  'workspace.export.source': 'Tipo de registro',
+  'workspace.export.source.submitted': 'Revisão enviada congelada',
+  'workspace.inboxError': 'Não foi possível carregar a caixa de entrada.',
+  'workspace.workspaceError': 'Não foi possível carregar o espaço de trabalho.',
+  'workspace.retryLoad': 'Carregar novamente',
 } as const
 
 export type WorkspaceMessageKey = keyof typeof workspacePtBR
@@ -328,6 +334,12 @@ export const workspaceEnUS = {
   'workspace.evidence.unavailable': 'Evidence unavailable',
   'workspace.evidence.none': 'No submitted revisions.',
   'workspace.print.note': 'Printing uses the current browser state.',
+  'workspace.print.watermark': 'Synthetic demonstration — not a clinical document',
+  'workspace.export.source': 'Record type',
+  'workspace.export.source.submitted': 'Frozen submitted revision',
+  'workspace.inboxError': 'The inbox could not be loaded.',
+  'workspace.workspaceError': 'The workspace could not be loaded.',
+  'workspace.retryLoad': 'Load again',
 } as const satisfies WorkspaceMessageDictionary
 
 const dictionaries: Record<Locale, WorkspaceMessageDictionary> = {

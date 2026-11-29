@@ -1,6 +1,6 @@
 /** WP-05 interactive pedigree studio: local, bilingual, source-linked review. */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocale } from '../../i18n/use-locale'
 import {
   asCancerEventId,
@@ -26,6 +26,7 @@ import { EvidencePanel } from './EvidencePanel'
 import { PedigreeChart } from './PedigreeChart'
 import { ReviewPanel } from './ReviewPanel'
 import { adapterModeMessageKey, studioT, type StudioMessageKey } from './messages'
+import { personLabel } from './person-labels'
 import {
   SyntheticProposalAdapter,
   fixtureToBatchCommand,
@@ -68,6 +69,10 @@ function StudioView({ state }: { state: StudioState }) {
   } = state
   const [selectedRelationId, setSelectedRelationId] = useState<RelationshipId | undefined>()
   const [view, setView] = useState<'studio' | 'review'>('studio')
+  const [showDevTools, setShowDevTools] = useState(import.meta.env.DEV)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('dev')) setShowDevTools(true)
+  }, [])
   const [busy, setBusy] = useState(false)
   const model = useMemo(() => buildReadModel(assessment), [assessment])
   const selected = selectedId === undefined ? undefined : assessment.persons[selectedId]
@@ -270,8 +275,10 @@ function StudioView({ state }: { state: StudioState }) {
   }
 
   const relationLabel = (relationship: Assessment['relationships'][string]): string => {
-    const from = assessment.persons[relationship.fromPersonId]?.displayName ?? relationship.fromPersonId
-    const to = assessment.persons[relationship.toPersonId]?.displayName ?? relationship.toPersonId
+    const fromPerson = assessment.persons[relationship.fromPersonId]
+    const toPerson = assessment.persons[relationship.toPersonId]
+    const from = fromPerson === undefined ? relationship.fromPersonId : personLabel(fromPerson, locale)
+    const to = toPerson === undefined ? relationship.toPersonId : personLabel(toPerson, locale)
     const kind =
       relationship.kind === 'partner'
         ? t('studio.list.partnerOf')
@@ -319,39 +326,52 @@ function StudioView({ state }: { state: StudioState }) {
       </header>
       <p className="studio__print-note">{t('studio.printNote')}</p>
 
-      <section className="studio-card studio-card--adapter" aria-labelledby="studio-adapter-title">
-        <div className="studio-card__head">
-          <div>
-            <h2 id="studio-adapter-title">{t('studio.adapter.title')}</h2>
-            <p>{t('studio.adapter.body')}</p>
+      {showDevTools ? (
+        <details className="studio-devtools">
+          <summary>{t('studio.devtools.title')}</summary>
+          <p>{t('studio.devtools.body')}</p>
+          <section className="studio-card studio-card--adapter" aria-labelledby="studio-adapter-title">
+            <div className="studio-card__head">
+              <div>
+                <h2 id="studio-adapter-title">{t('studio.adapter.title')}</h2>
+                <p>{t('studio.adapter.body')}</p>
+              </div>
+            </div>
+            <div className="studio-adapter__meta">
+              <span>{t('studio.adapter.id')}: {assessment.id}</span>
+              <span>
+                {t('studio.fixture')}:{' '}
+                {t(proposalApplied ? 'studio.adapter.applied' : 'studio.adapter.pending')}
+              </span>
+            </div>
+            <div className="studio-adapter__controls">
+              <fieldset>
+                <legend>{t('studio.adapter.mode')}</legend>
+                {adapterModes.map((mode) => (
+                  <label key={mode}>
+                    <input
+                      type="radio"
+                      name="proposal-adapter-mode"
+                      value={mode}
+                      checked={adapterMode === mode}
+                      aria-label={t(adapterModeMessageKey(mode))}
+                      onChange={() => setAdapterMode(mode)}
+                    />
+                    {t(adapterModeMessageKey(mode))}
+                  </label>
+                ))}
+              </fieldset>
+              <button type="button" onClick={() => void runProposal()} disabled={busy || proposalApplied}>
+                {busy ? t('studio.adapter.running') : t('studio.adapter.run')}
+              </button>
+            </div>
+          </section>
+          <div className="studio-editor__footer">
+            <button type="button" onClick={simulateStale}>{t('studio.editor.stale')}</button>
+            <small>{t('studio.editor.staleNote')}</small>
           </div>
-        </div>
-        <div className="studio-adapter__meta">
-          <span>{t('studio.adapter.id')}: {assessment.id}</span>
-          <span>{t('studio.fixture')}: {proposalApplied ? 'applied' : 'pending'}</span>
-        </div>
-        <div className="studio-adapter__controls">
-          <fieldset>
-            <legend>{t('studio.adapter.mode')}</legend>
-            {adapterModes.map((mode) => (
-              <label key={mode}>
-                <input
-                  type="radio"
-                  name="proposal-adapter-mode"
-                  value={mode}
-                  checked={adapterMode === mode}
-                  aria-label={t(adapterModeMessageKey(mode))}
-                  onChange={() => setAdapterMode(mode)}
-                />
-                {t(adapterModeMessageKey(mode))}
-              </label>
-            ))}
-          </fieldset>
-          <button type="button" onClick={() => void runProposal()} disabled={busy || proposalApplied}>
-            {t('studio.adapter.run')}
-          </button>
-        </div>
-      </section>
+        </details>
+      ) : null}
 
       <div
         className="studio-feedback"
@@ -360,10 +380,10 @@ function StudioView({ state }: { state: StudioState }) {
         data-kind={feedback.kind}
       >
         <strong>{t(feedback.key)}</strong>
-        {feedback.issues !== undefined ? (
+        {showDevTools && feedback.issues !== undefined ? (
           <span>{t('studio.feedback.issue')}: {feedback.issues.join(', ')}</span>
         ) : null}
-        {feedback.detail !== undefined ? (
+        {showDevTools && feedback.detail !== undefined ? (
           <span>{t('studio.feedback.detail')}: {feedback.detail}</span>
         ) : null}
       </div>
@@ -371,6 +391,7 @@ function StudioView({ state }: { state: StudioState }) {
       <div className="studio__grid">
         <PedigreeChart
           assessment={assessment}
+          locale={locale}
           selectedId={selectedId}
           onSelect={selectPerson}
           t={t}
@@ -380,7 +401,7 @@ function StudioView({ state }: { state: StudioState }) {
           <div className="studio-card__head">
             <div>
               <h2 id="studio-list-title">{t('studio.list.title')}</h2>
-              <p>{t('studio.list.hint')}</p>
+              <p>{t('studio.list.hint')} {t('studio.graph.listHint')}</p>
             </div>
           </div>
 
@@ -394,7 +415,7 @@ function StudioView({ state }: { state: StudioState }) {
                   aria-pressed={person.id === selectedId}
                   className={person.id === selectedId ? 'is-selected' : undefined}
                 >
-                  <span>{person.displayName ?? person.id}</span>
+                  <span>{personLabel(person, locale)}</span>
                   <small>
                     {person.isProband ? t('studio.graph.proband') : t(statusLabel(person.status))}
                   </small>
@@ -447,7 +468,9 @@ function StudioView({ state }: { state: StudioState }) {
             <div>
               <h2 id="studio-editor-title">{t('studio.editor.title')}</h2>
               <p>
-                {selected?.displayName ?? t('studio.editor.noSelection')}
+                {selected === undefined
+                  ? t('studio.editor.noSelection')
+                  : personLabel(selected, locale)}
                 {selectedRelation ? ` · ${relationLabel(selectedRelation)}` : ''}
               </p>
             </div>
@@ -588,11 +611,6 @@ function StudioView({ state }: { state: StudioState }) {
             </label>
             <button type="button" onClick={addEvent}>{t('studio.editor.addEvent')}</button>
           </fieldset>
-
-          <div className="studio-editor__footer">
-            <button type="button" onClick={simulateStale}>{t('studio.editor.stale')}</button>
-            <small>{t('studio.editor.staleNote')}</small>
-          </div>
         </section>
 
         <EvidencePanel
@@ -601,6 +619,7 @@ function StudioView({ state }: { state: StudioState }) {
           draft={draft}
           updateDraft={updateDraft}
           commit={commit}
+          locale={locale}
           t={t}
         />
       </div>

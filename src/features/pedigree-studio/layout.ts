@@ -80,6 +80,13 @@ export interface PedigreeLayout {
 export const NODE_HALF_HEIGHT = 23
 const GENERATION_GAP = 158
 const SIBLING_GAP = 76
+const LABEL_CHAR_WIDTH = 8
+
+/** Approximate rendered label width so sibling nodes cannot overlap their names. */
+function labelWidth(person: Person): number {
+  const characters = person.displayName?.length ?? person.id.length
+  return Math.max(72, characters * LABEL_CHAR_WIDTH + 20)
+}
 
 function generationOf(
   assessment: Assessment,
@@ -171,6 +178,25 @@ export function layoutPedigree(assessment: Assessment): PedigreeLayout {
       }
       coordinates.set(person.id, { x, y: 82 + generation * GENERATION_GAP })
     })
+  }
+
+  // Names are wider than the symbols. Space each generation by label extent so
+  // long synthetic names never collide, while preserving the recorded order.
+  for (const group of orderedByGeneration.values()) {
+    let previousX: number | undefined
+    let previousWidth = 0
+    for (const person of group.slice().sort((a, b) => (coordinates.get(a.id)?.x ?? 0) - (coordinates.get(b.id)?.x ?? 0))) {
+      const position = coordinates.get(person.id)
+      if (position === undefined) continue
+      const width = labelWidth(person)
+      const x =
+        previousX === undefined
+          ? position.x
+          : Math.max(position.x, previousX + (previousWidth + width) / 2 + 18)
+      coordinates.set(person.id, { x, y: position.y })
+      previousX = x
+      previousWidth = width
+    }
   }
 
   const nodes: PedigreeNodeLayout[] = people.map((person) => {
@@ -281,13 +307,17 @@ export function layoutPedigree(assessment: Assessment): PedigreeLayout {
 
   const allX = [...coordinates.values()].map((point) => point.x)
   const allY = [...coordinates.values()].map((point) => point.y)
+  const rightEdge = Math.max(
+    ...nodes.map((node) => node.x + Math.max(labelWidth(node.person) / 2, 24) + 24),
+    ...allX.map((x) => x + 120),
+  )
   return {
     nodes,
     edges,
     unions,
     descents,
     generations: generationNumbers,
-    width: Math.max(760, ...allX.map((x) => x + 120)),
+    width: Math.max(760, rightEdge),
     height: Math.max(420, ...allY.map((y) => y + 120)),
   }
 }

@@ -17,6 +17,9 @@ export const studioPtBR = {
   'studio.print': 'Imprimir / salvar PDF',
   'studio.printNote': 'A impressão usa o estado atual do navegador.',
   'studio.review': 'Revisar FHS-7 e orientação',
+  'studio.devtools.title': 'Controles locais de demonstração',
+  'studio.devtools.body':
+    'Abertos apenas com ?dev=1 no endereço ou no servidor de desenvolvimento. Não fazem parte da jornada do paciente.',
 
   'studio.adapter.title': 'Propostas sintéticas rotuladas',
   'studio.adapter.body':
@@ -26,7 +29,9 @@ export const studioPtBR = {
   'studio.adapter.mode.unavailable': 'Indisponível (rótulo explícito)',
   'studio.adapter.mode.invalidOutput': 'Saída inválida (rótulo explícito)',
   'studio.adapter.run': 'Executar proposta sintética',
+  'studio.adapter.running': 'Executando…',
   'studio.adapter.applied': 'Proposta já aplicada nesta instância.',
+  'studio.adapter.pending': 'Proposta ainda não aplicada nesta instância.',
   'studio.adapter.unavailableResult': 'Adaptador sintético indisponível; a edição manual continua ativa.',
   'studio.adapter.invalidResult': 'Saída inválida rejeitada antes de qualquer gravação.',
   'studio.adapter.validated': 'Lote validado e aplicado em uma única revisão.',
@@ -37,9 +42,12 @@ export const studioPtBR = {
   'studio.graph.hint':
     'Selecione uma pessoa no gráfico ou na lista. Arraste para mover; use os botões ou a roda do mouse para aproximar.',
   'studio.graph.fit': 'Ajustar à tela',
+  'studio.graph.focus': 'Focar selecionado',
   'studio.graph.zoomIn': 'Aproximar',
   'studio.graph.zoomOut': 'Afastar',
+  'studio.graph.zoomLevel': 'Zoom',
   'studio.graph.generation': 'Geração',
+  'studio.graph.listHint': 'Alternativa sem gráfico: selecione uma pessoa na lista.',
   'studio.graph.legend': 'Legenda',
   'studio.graph.proband': 'Probanda',
   'studio.graph.confirmed': 'Relação confirmada',
@@ -158,6 +166,9 @@ const studioEnUS: StudioMessages = {
   'studio.print': 'Print / save PDF',
   'studio.printNote': 'Printing uses the current browser state.',
   'studio.review': 'Review FHS-7 and guidance',
+  'studio.devtools.title': 'Local demo controls',
+  'studio.devtools.body':
+    'Available only with ?dev=1 in the address or on the development server. They are not part of the patient journey.',
 
   'studio.adapter.title': 'Labeled synthetic proposals',
   'studio.adapter.body':
@@ -167,7 +178,9 @@ const studioEnUS: StudioMessages = {
   'studio.adapter.mode.unavailable': 'Unavailable (explicit label)',
   'studio.adapter.mode.invalidOutput': 'Invalid output (explicit label)',
   'studio.adapter.run': 'Run synthetic proposal',
+  'studio.adapter.running': 'Running…',
   'studio.adapter.applied': 'Proposal already applied in this instance.',
+  'studio.adapter.pending': 'Proposal not applied in this instance yet.',
   'studio.adapter.unavailableResult': 'Synthetic adapter unavailable; manual editing remains active.',
   'studio.adapter.invalidResult': 'Invalid output rejected before any write.',
   'studio.adapter.validated': 'Batch validated and applied in one revision.',
@@ -178,9 +191,12 @@ const studioEnUS: StudioMessages = {
   'studio.graph.hint':
     'Select a person in the chart or list. Drag to pan; use buttons or the mouse wheel to zoom.',
   'studio.graph.fit': 'Fit to view',
+  'studio.graph.focus': 'Focus selected',
   'studio.graph.zoomIn': 'Zoom in',
   'studio.graph.zoomOut': 'Zoom out',
+  'studio.graph.zoomLevel': 'Zoom',
   'studio.graph.generation': 'Generation',
+  'studio.graph.listHint': 'Non-graph alternative: select a person from the list.',
   'studio.graph.legend': 'Legend',
   'studio.graph.proband': 'Proband',
   'studio.graph.confirmed': 'Confirmed relationship',

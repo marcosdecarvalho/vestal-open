@@ -22,6 +22,17 @@ import type {
 } from '../../domain/assessment'
 import type { StudioDraft } from './state'
 import type { StudioMessageKey } from './messages'
+import type { Locale } from '../../i18n/locale'
+import {
+  confirmationTierLabel,
+  conceptLabel,
+  lateralityLabel,
+  personAttributesLabel,
+  relationshipKindLabel,
+  siteLabel,
+  sourceKindLabel,
+} from '../../i18n/domain-labels'
+import { personLabel } from './person-labels'
 
 interface Props {
   readonly assessment: Assessment
@@ -29,6 +40,7 @@ interface Props {
   readonly draft: StudioDraft
   readonly updateDraft: (changes: Partial<StudioDraft>) => void
   readonly commit: (build: (current: Assessment) => AssessmentCommand) => CommandOutcome
+  readonly locale: Locale
   readonly t: (key: StudioMessageKey) => string
 }
 
@@ -43,6 +55,8 @@ interface ReviewEntry {
   readonly status: string
   readonly ambiguity: string
   readonly ambiguous: boolean
+  /** Stable domain code kept for traceability, never shown as a UI label. */
+  readonly code?: string
   readonly sourceAssertion?: SourceAssertion
 }
 
@@ -143,17 +157,18 @@ const conceptForRelationship = (relationship: FamilyRelationship): string => {
   }
 }
 
-function entriesOf(assessment: Assessment): ReviewEntry[] {
+function entriesOf(assessment: Assessment, locale: Locale): ReviewEntry[] {
   const model = buildReadModel(assessment)
   const assertions = model.reviewQueue.map<ReviewEntry>((item) => ({
     id: item.assertionId,
     kind: 'assertion',
-    title: item.concept,
+    title: conceptLabel(item.concept, locale),
     phrase: item.spanQuotes.join(' · ') || item.value.original,
     value: item.value.original,
     status: item.status,
     ambiguity: item.ambiguity,
     ambiguous: item.ambiguity !== 'none',
+    code: item.concept,
   }))
 
   const people = Object.values(assessment.persons)
@@ -161,9 +176,9 @@ function entriesOf(assessment: Assessment): ReviewEntry[] {
     .map<ReviewEntry>((person) => ({
       id: person.id,
       kind: 'person',
-      title: person.displayName ?? person.id,
+      title: personLabel(person, locale),
       phrase: phraseOf(assessment, person.sourceAssertionIds.map((id) => assessment.assertions[id])[0]),
-      value: `${person.sexAssignedAtBirth ?? 'unknown'} · ${person.vitalStatus}`,
+      value: personAttributesLabel(person.sexAssignedAtBirth, person.vitalStatus, locale),
       status: person.status,
       ambiguity: person.ambiguity,
       ambiguous: person.ambiguity !== 'none',
@@ -171,32 +186,42 @@ function entriesOf(assessment: Assessment): ReviewEntry[] {
 
   const relationships = Object.values(assessment.relationships)
     .filter((relationship) => relationship.status === 'proposed')
-    .map<ReviewEntry>((relationship) => ({
-      id: relationship.id,
-      kind: 'relationship',
-      title: `${relationship.kind}: ${relationship.toPersonId}`,
-      phrase: phraseOf(
-        assessment,
-        relationship.sourceAssertionIds.map((id) => assessment.assertions[id])[0],
-      ),
-      value: relationship.kind,
-      status: relationship.status,
-      ambiguity: relationship.ambiguity,
-      ambiguous: relationship.ambiguity !== 'none',
-    }))
+    .map<ReviewEntry>((relationship) => {
+      const target = assessment.persons[relationship.toPersonId]
+      const kind = relationshipKindLabel(relationship.kind, locale)
+      return {
+        id: relationship.id,
+        kind: 'relationship',
+        title: `${kind}: ${target === undefined ? relationship.toPersonId : personLabel(target, locale)}`,
+        phrase: phraseOf(
+          assessment,
+          relationship.sourceAssertionIds.map((id) => assessment.assertions[id])[0],
+        ),
+        value: kind,
+        status: relationship.status,
+        ambiguity: relationship.ambiguity,
+        ambiguous: relationship.ambiguity !== 'none',
+        code: relationship.kind,
+      }
+    })
 
   const events = Object.values(assessment.cancerEvents)
     .filter((event) => event.status === 'proposed')
-    .map<ReviewEntry>((event) => ({
-      id: event.id,
-      kind: 'cancerEvent',
-      title: `${event.site}: ${event.personId}`,
-      phrase: phraseOf(assessment, event.sourceAssertionIds.map((id) => assessment.assertions[id])[0]),
-      value: `${event.site}${event.diagnosisAge ? ` · ${event.diagnosisAge.years}` : ''}`,
-      status: event.status,
-      ambiguity: event.ambiguity,
-      ambiguous: event.ambiguity !== 'none',
-    }))
+    .map<ReviewEntry>((event) => {
+      const subject = assessment.persons[event.personId]
+      const site = siteLabel(event.site, locale)
+      return {
+        id: event.id,
+        kind: 'cancerEvent',
+        title: `${site}: ${subject === undefined ? event.personId : personLabel(subject, locale)}`,
+        phrase: phraseOf(assessment, event.sourceAssertionIds.map((id) => assessment.assertions[id])[0]),
+        value: `${site}${event.diagnosisAge ? ` · ${event.diagnosisAge.years}` : ''}`,
+        status: event.status,
+        ambiguity: event.ambiguity,
+        ambiguous: event.ambiguity !== 'none',
+        code: event.site,
+      }
+    })
 
   return [...assertions, ...people, ...relationships, ...events].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
@@ -209,11 +234,12 @@ export function EvidencePanel({
   draft,
   updateDraft,
   commit,
+  locale,
   t,
 }: Props) {
   const [correctingId, setCorrectingId] = useState<string | null>(null)
   const model = useMemo(() => buildReadModel(assessment), [assessment])
-  const entries = useMemo(() => entriesOf(assessment), [assessment])
+  const entries = useMemo(() => entriesOf(assessment, locale), [assessment, locale])
   const selected = selectedId === undefined ? undefined : assessment.persons[selectedId]
   const selectedFacts = model.facts.filter((fact) => fact.subjectId === selectedId)
   const selectedEvents = model.cancerEvents.filter((event) => event.personId === selectedId)
@@ -383,7 +409,11 @@ export function EvidencePanel({
       <div className="studio-card__head">
         <div>
           <h2 id="studio-evidence-title">{t('studio.evidence.title')}</h2>
-          <p>{selected?.displayName ?? t('studio.editor.noSelection')}</p>
+          <p>
+            {selected === undefined
+              ? t('studio.editor.noSelection')
+              : personLabel(selected, locale)}
+          </p>
         </div>
       </div>
 
@@ -391,7 +421,7 @@ export function EvidencePanel({
         <h3>{t('studio.evidence.reviewQueue')}</h3>
         {entries.length === 0 ? <p>{t('studio.evidence.none')}</p> : null}
         {entries.map((entry) => (
-          <article className="review-item" key={`${entry.kind}-${entry.id}`}>
+          <article className="review-item" key={`${entry.kind}-${entry.id}`} data-code={entry.code}>
             <header>
               <strong>{entry.title}</strong>
               <span className={`status-pill status-pill--${entry.status}`}>
@@ -465,15 +495,21 @@ export function EvidencePanel({
         ) : null}
         {selectedFacts.map((fact) => (
           <article key={fact.assertionId}>
-            <strong>{fact.concept}</strong>
+            <strong>{conceptLabel(fact.concept, locale)}</strong>
             <span>{fact.value.original}</span>
             <small><q>{fact.spanQuotes.join(' · ')}</q></small>
-            <small>{fact.assertionId} · {fact.source} · {fact.confirmationTier}</small>
+            <small>
+              {fact.assertionId} · {sourceKindLabel(fact.source, locale)} ·{' '}
+              {confirmationTierLabel(fact.confirmationTier, locale)}
+            </small>
           </article>
         ))}
         {selectedEvents.map((event) => (
           <article key={event.id}>
-            <strong>{event.site}{event.laterality ? ` · ${event.laterality}` : ''}</strong>
+            <strong>
+              {siteLabel(event.site, locale)}
+              {event.laterality ? ` · ${lateralityLabel(event.laterality, locale)}` : ''}
+            </strong>
             <span>{event.diagnosisAge ? `${event.diagnosisAge.years}` : '—'}</span>
             <small>{event.evidenceAssertionIds.join(' · ') || t('studio.evidence.noEvidence')}</small>
             {event.supersededEvidenceIds.length > 0 ? (
@@ -485,7 +521,7 @@ export function EvidencePanel({
         ))}
         {selectedRelations.map((relationship) => (
           <article key={relationship.id}>
-            <strong>{relationship.kind}</strong>
+            <strong>{relationshipKindLabel(relationship.kind, locale)}</strong>
             <small>{relationship.sourceAssertionIds.join(' · ') || t('studio.evidence.noEvidence')}</small>
           </article>
         ))}

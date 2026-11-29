@@ -2,11 +2,36 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocale } from '../../i18n/use-locale'
+import {
+  confirmationTierLabel,
+  conceptLabel,
+  fhsItemLabel,
+  fhsOutcomeLabel,
+  fhsStatusLabel,
+  guidancePathLabel,
+  guidanceReasonLabel,
+  jurisdictionLabel,
+  populationLabel,
+  rationaleLabel,
+  siteLabel,
+  sourceKindLabel,
+} from '../../i18n/domain-labels'
 import { newPatientKey, patientApi } from './api'
 import {
   patientT,
   type PatientMessageKey,
 } from './messages'
+import {
+  isActiveReportRequest,
+  isGuestLoadFailure,
+  isReportResponseForTarget,
+  requestedSubmittedRevision,
+  selectionMatchesAssessment,
+  type ActiveReportRequest,
+  type ReportRequestTarget,
+  type ReportSelection,
+} from './session-state'
+import { personLabel } from '../pedigree-studio/person-labels'
 import type { StudioState } from '../pedigree-studio/state'
 import type {
   PatientInboxEntry,
@@ -19,6 +44,42 @@ interface Feedback {
   readonly kind: 'success' | 'error' | 'info'
   readonly key: PatientMessageKey
   readonly detail?: string
+}
+
+const REPORT_SELECTION_KEY = 'vestal.patient-report.v1'
+
+function readReportSelection(): ReportSelection | undefined {
+  try {
+    const raw = window.localStorage.getItem(REPORT_SELECTION_KEY)
+    if (raw === null) return undefined
+    const parsed = JSON.parse(raw) as Partial<ReportSelection>
+    if (
+      (parsed.source === 'draft' || parsed.source === 'submitted') &&
+      typeof parsed.assessmentId === 'string' &&
+      typeof parsed.revision === 'number'
+    ) {
+      return parsed as ReportSelection
+    }
+  } catch {
+    // Blocked storage never blocks the journey.
+  }
+  return undefined
+}
+
+function writeReportSelection(selection: ReportSelection): void {
+  try {
+    window.localStorage.setItem(REPORT_SELECTION_KEY, JSON.stringify(selection))
+  } catch {
+    // Blocked storage never blocks the journey.
+  }
+}
+
+function clearReportSelection(): void {
+  try {
+    window.localStorage.removeItem(REPORT_SELECTION_KEY)
+  } catch {
+    // Blocked storage never blocks the journey.
+  }
 }
 
 function codeLabel(
@@ -38,7 +99,9 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   const [inbox, setInbox] = useState<readonly PatientInboxEntry[]>([])
   const [report, setReport] = useState<PatientReportSnapshot | undefined>()
   const [reportUnavailable, setReportUnavailable] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState<string | undefined>()
+  const [inboxBusy, setInboxBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'info', key: 'patient.feedbackReady' })
   const [staleRevision, setStaleRevision] = useState<number | undefined>()
   const [caseState, setCaseState] = useState<
@@ -48,6 +111,10 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   const reportRef = useRef<PatientReportSnapshot | undefined>(undefined)
   const reportSourceRef = useRef<'draft' | 'submitted'>('draft')
   const reportRequestRef = useRef(0)
+  const reportTargetRef = useRef<ReportRequestTarget | undefined>(undefined)
+  const activeReportRequestRef = useRef<ActiveReportRequest | undefined>(undefined)
+  const submittedSelectionRef = useRef<ReportSelection | undefined>(undefined)
+  const restoredSelectionRef = useRef(false)
 
   const applyLoad = useCallback((next: PatientLoad | undefined) => {
     loadRef.current = next
@@ -72,21 +139,111 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   const applyReport = useCallback((next: PatientReportSnapshot, source: 'draft' | 'submitted') => {
     reportRef.current = next
     reportSourceRef.current = source
+    writeReportSelection({
+      source,
+      assessmentId: next.assessmentId,
+      revision: next.revision,
+    })
     setReport(next)
     setReportUnavailable(false)
   }, [])
 
+  const markReportUnavailable = useCallback((code: string) => {
+    reportRef.current = undefined
+    setReport(undefined)
+    setReportUnavailable(true)
+    setFeedback({ kind: 'error', key: 'patient.reportUnavailable', detail: code })
+  }, [])
+
+  const beginReportRequest = useCallback(
+    (source: 'draft' | 'submitted', revision?: number): ActiveReportRequest | undefined => {
+      const saved = loadRef.current?.saved
+      if (saved == null || (source === 'submitted' && revision === undefined)) return undefined
+      const target: ReportRequestTarget = {
+        source,
+        assessmentId: saved.assessmentId,
+        ...(source === 'submitted' ? { revision } : {}),
+        locale,
+      }
+      const active: ActiveReportRequest = { ...target, id: ++reportRequestRef.current }
+      // The target survives an absent or unavailable report body. A locale
+      // switch therefore retries this exact selection in the new language.
+      reportTargetRef.current = target
+      activeReportRequestRef.current = active
+      reportSourceRef.current = source
+      setReportUnavailable(false)
+      setBusy(source === 'submitted' ? 'submittedReport' : 'report')
+      return active
+    },
+    [locale],
+  )
+
+  const requestReport = useCallback(
+    async (source: 'draft' | 'submitted', revision?: number): Promise<void> => {
+      const active = beginReportRequest(source, revision)
+      if (active === undefined) return
+      try {
+        const result = await patientApi.report(active.assessmentId, active.locale, active.revision)
+        // A late success or failure cannot replace the newer request's report,
+        // error or loading state.
+        if (!isActiveReportRequest(activeReportRequestRef.current, active)) return
+        if (!result.ok) {
+          if (
+            source === 'submitted' ||
+            result.code === 'revision_unavailable' ||
+            result.code === 'snapshot_unavailable'
+          ) {
+            markReportUnavailable(result.code)
+          } else {
+            setFeedback({ kind: 'error', key: 'patient.saveError', detail: result.code })
+          }
+          return
+        }
+        if (!isReportResponseForTarget(result.data, active)) {
+          markReportUnavailable('revision_mismatch')
+          return
+        }
+        applyReport(result.data, result.data.source)
+      } finally {
+        if (isActiveReportRequest(activeReportRequestRef.current, active)) {
+          activeReportRequestRef.current = undefined
+          setBusy(undefined)
+        }
+      }
+    },
+    [applyReport, beginReportRequest, markReportUnavailable],
+  )
+
   const refreshInbox = useCallback(async () => {
-    const result = await patientApi.inbox()
-    if (result.ok) setInbox(result.data.items)
-    else setFeedback({ kind: 'error', key: 'patient.inboxError', detail: result.code })
+    setInboxBusy(true)
+    try {
+      const result = await patientApi.inbox()
+      if (result.ok) setInbox(result.data.items)
+      else setFeedback({ kind: 'error', key: 'patient.inboxError', detail: result.code })
+    } finally {
+      setInboxBusy(false)
+    }
   }, [])
 
   useEffect(() => {
     let active = true
     void (async () => {
       const restored = await patientApi.load()
-      if (!active || !restored.ok) return
+      if (!active) return
+      if (!restored.ok) {
+        if (isGuestLoadFailure(restored)) {
+          // The unsigned load is an expected guest state, not a failure. The
+          // browser draft stays authoritative until a synthetic identity is created.
+          setLoadFailed(false)
+          applyLoad(undefined)
+          setSession(undefined)
+          return
+        }
+        // Genuine transport/server failures are shown once by the retry alert.
+        setLoadFailed(true)
+        return
+      }
+      setLoadFailed(false)
       applyLoad(restored.data)
       setSession(restored.data.actor)
       if (restored.data.assessment !== null) studio.replaceAssessment(restored.data.assessment)
@@ -97,32 +254,30 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
     }
   }, [applyLoad, refreshInbox, studio.replaceAssessment])
 
-  // Language is presentation-only. A frozen submitted report keeps its exact
-  // revision; a draft continues to name the latest saved revision.
+  // Language is presentation-only. Retarget the active request, not the
+  // displayed body: a pending or unavailable submitted revision still needs the
+  // exact same revision rendered in the newly selected language.
   useEffect(() => {
-    const current = loadRef.current?.saved
+    const saved = loadRef.current?.saved
+    if (saved == null) return
+    const target = reportTargetRef.current
+    if (target !== undefined && target.assessmentId === saved.assessmentId) {
+      void requestReport(target.source, target.revision)
+      return
+    }
+    const pinned = submittedSelectionRef.current
+    if (pinned !== undefined && selectionMatchesAssessment(pinned, saved.assessmentId)) {
+      void requestReport('submitted', pinned.revision)
+      return
+    }
     const displayed = reportRef.current
-    if (current == null || displayed == null) return
-    const request = ++reportRequestRef.current
-    void (async () => {
-      const result = await patientApi.report(
-        current.assessmentId,
-        locale,
-        reportSourceRef.current === 'submitted' ? displayed.revision : undefined,
+    if (displayed !== undefined && displayed.assessmentId === saved.assessmentId) {
+      void requestReport(
+        displayed.source,
+        displayed.source === 'submitted' ? displayed.revision : undefined,
       )
-      if (request !== reportRequestRef.current) return
-      if (result.ok) {
-        applyReport(result.data, result.data.source)
-        return
-      }
-      if (result.code === 'snapshot_unavailable' || result.code === 'revision_unavailable') {
-        reportRef.current = undefined
-        setReport(undefined)
-        setReportUnavailable(true)
-        setFeedback({ kind: 'error', key: 'patient.reportUnavailable', detail: result.code })
-      }
-    })()
-  }, [applyReport, locale])
+    }
+  }, [requestReport])
 
   const ensureSession = useCallback(async (): Promise<boolean> => {
     if (session !== undefined) return true
@@ -199,45 +354,67 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       setFeedback({ kind: 'error', key: 'patient.saveRequiresSession' })
       return
     }
-    const request = ++reportRequestRef.current
-    setBusy('report')
-    try {
-      const result = await patientApi.report(saved.assessmentId, locale)
-      if (!result.ok) {
-        setFeedback({ kind: 'error', key: 'patient.saveError', detail: result.code })
-        return
-      }
-      if (request === reportRequestRef.current) applyReport(result.data, 'draft')
-    } finally {
-      setBusy(undefined)
-    }
-  }, [applyReport, locale])
+    // A draft has no pinned revision: every request follows the latest save.
+    await requestReport('draft')
+  }, [requestReport])
 
-  const showSubmitted = useCallback(async (): Promise<void> => {
-    const saved = loadRef.current?.saved
-    if (saved == null || caseState == null) return
-    const request = ++reportRequestRef.current
-    setBusy('submittedReport')
-    try {
-      const result = await patientApi.report(
-        saved.assessmentId,
-        locale,
-        caseState.submittedRevision,
+  const showSubmitted = useCallback(
+    async (explicitRevision?: number): Promise<void> => {
+      const saved = loadRef.current?.saved
+      if (saved == null) return
+      const pinned = submittedSelectionRef.current
+      const revision = requestedSubmittedRevision(
+        explicitRevision,
+        pinned?.assessmentId === saved.assessmentId ? pinned.revision : undefined,
+        caseState?.submittedRevision,
       )
-      if (!result.ok) {
-        if (request === reportRequestRef.current) {
-          reportRef.current = undefined
-          setReport(undefined)
-          setReportUnavailable(true)
-          setFeedback({ kind: 'error', key: 'patient.reportUnavailable', detail: result.code })
-        }
+      if (revision === undefined) return
+      // Retry and locale switches stay on this exact revision. Opening a newer
+      // submitted revision is a separate, explicit action by the visitor.
+      submittedSelectionRef.current = {
+        source: 'submitted',
+        assessmentId: saved.assessmentId,
+        revision,
+      }
+      await requestReport('submitted', revision)
+    },
+    [caseState?.submittedRevision, requestReport],
+  )
+
+  const retryLoad = useCallback(async (): Promise<void> => {
+    const restored = await patientApi.load()
+    if (!restored.ok) {
+      if (isGuestLoadFailure(restored)) {
+        setLoadFailed(false)
+        applyLoad(undefined)
+        setSession(undefined)
         return
       }
-      if (request === reportRequestRef.current) applyReport(result.data, 'submitted')
-    } finally {
-      setBusy(undefined)
+      setLoadFailed(true)
+      return
     }
-  }, [applyReport, caseState?.submittedRevision, locale])
+    setLoadFailed(false)
+    applyLoad(restored.data)
+    setSession(restored.data.actor)
+    if (restored.data.assessment !== null) studio.replaceAssessment(restored.data.assessment)
+    await refreshInbox()
+  }, [applyLoad, refreshInbox, studio])
+
+  /** Restore the exact report kind and revision after reload or a locale switch. */
+  useEffect(() => {
+    if (restoredSelectionRef.current) return
+    const saved = loadRef.current?.saved
+    if (saved == null) return
+    const selection = readReportSelection()
+    if (selection === undefined || !selectionMatchesAssessment(selection, saved.assessmentId)) return
+    restoredSelectionRef.current = true
+    if (selection.source === 'submitted') {
+      // Pin the stored revision even when a newer revision has been shared.
+      void showSubmitted(selection.revision)
+      return
+    }
+    void showReport()
+  }, [load, showReport, showSubmitted])
 
   const submit = useCallback(async (): Promise<void> => {
     const saved = loadRef.current?.saved
@@ -315,8 +492,13 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       }
       setSession(undefined)
       applyLoad(undefined)
+      clearReportSelection()
+      restoredSelectionRef.current = false
+      submittedSelectionRef.current = undefined
       reportRef.current = undefined
       reportSourceRef.current = 'draft'
+      reportTargetRef.current = undefined
+      activeReportRequestRef.current = undefined
       reportRequestRef.current += 1
       setReport(undefined)
       setReportUnavailable(false)
@@ -352,8 +534,20 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
 
       <div className="studio-feedback" role="status" aria-live="polite" data-kind={feedback.kind}>
         <strong>{t(feedback.key)}</strong>
-        {feedback.detail !== undefined ? <span>{feedback.detail}</span> : null}
       </div>
+      {loadFailed ? (
+        <div className="patient-report-unavailable" role="alert">
+          <strong>{t('patient.loadFailure')}</strong>
+          <button type="button" onClick={() => void retryLoad()}>
+            {t('patient.retryLoad')}
+          </button>
+        </div>
+      ) : null}
+      {(busy === 'report' || busy === 'submittedReport') && report === undefined ? (
+        <p className="patient-loading" role="status">
+          {t('patient.loadingReport')}
+        </p>
+      ) : null}
 
       <div className="patient-grid">
         <section className="review-card" aria-labelledby="patient-session-title">
@@ -381,20 +575,20 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
               {busy === 'save' ? t('patient.saving') : t('patient.save')}
             </button>
             <button type="button" disabled={busy !== undefined || saved == null} onClick={() => void showReport()}>
-              {t('patient.showReport')}
+              {busy === 'report' ? t('patient.loadingDraft') : t('patient.showReport')}
             </button>
             <button
               type="button"
               disabled={busy !== undefined || caseState == null}
-              onClick={() => void showSubmitted()}
+              onClick={() => void showSubmitted(caseState?.submittedRevision)}
             >
-              {t('patient.showSubmitted')}
+              {busy === 'submittedReport' ? t('patient.loadingSubmitted') : t('patient.showSubmitted')}
             </button>
             <button type="button" disabled={busy !== undefined || saved == null} onClick={() => void submit()}>
               {busy === 'submit' ? t('patient.submitting') : t('patient.submit')}
             </button>
             <button type="button" disabled={!canShare || busy !== undefined} onClick={() => void share()}>
-              {t('patient.share')}
+              {busy === 'share' ? t('patient.sharing') : t('patient.share')}
             </button>
           </div>
           {staleRevision !== undefined ? (
@@ -419,8 +613,8 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
 
         <section className="review-card" aria-labelledby="patient-inbox-title">
           <h2 id="patient-inbox-title">{t('patient.inboxTitle')}</h2>
-          <button type="button" disabled={busy !== undefined || session == null} onClick={() => void refreshInbox()}>
-            {t('patient.inboxRefresh')}
+          <button type="button" disabled={inboxBusy || busy !== undefined || session == null} onClick={() => void refreshInbox()}>
+            {inboxBusy ? t('patient.refreshingInbox') : t('patient.inboxRefresh')}
           </button>
           {inbox.length === 0 ? (
             <p>{t('patient.inboxEmpty')}</p>
@@ -450,6 +644,14 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       {reportUnavailable ? (
         <div className="patient-report-unavailable" role="alert">
           <strong>{t('patient.reportUnavailable')}</strong>
+          <button
+            type="button"
+            onClick={() => {
+              void (reportSourceRef.current === 'submitted' ? showSubmitted() : showReport())
+            }}
+          >
+            {t('patient.reportRetry')}
+          </button>
         </div>
       ) : null}
 
@@ -464,6 +666,9 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
               <p className="studio__eyebrow">{t('patient.reportTitle')}</p>
               <h2 id="patient-report-title">{t('patient.reportBody')}</h2>
               <p className="patient-watermark">{t('patient.watermark')}</p>
+              <p className="patient-report__status" data-source={report.source}>
+                {t(`patient.reportStatus.${report.source}` as PatientMessageKey)}
+              </p>
             </div>
             <div className="patient-actions">
               <button type="button" onClick={() => setLocale('pt-BR')} aria-pressed={locale === 'pt-BR'}>
@@ -492,11 +697,11 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
             <dt>{t('patient.generatedAt')}</dt>
             <dd>{report.generatedAt}</dd>
             <dt>{t('patient.interfaceLocale')}</dt>
-            <dd>{report.interfaceLocale}</dd>
+            <dd>{codeLabel(t, 'patient.interfaceLocale', report.interfaceLocale)}</dd>
             <dt>{t('patient.jurisdiction')}</dt>
-            <dd>{report.guidanceJurisdiction}</dd>
+            <dd>{jurisdictionLabel(report.guidanceJurisdiction, locale)}</dd>
             <dt>{t('patient.population')}</dt>
-            <dd>{report.modelReferencePopulation}</dd>
+            <dd>{populationLabel(report.modelReferencePopulation, locale)}</dd>
           </dl>
 
           <section className="patient-report__section">
@@ -515,17 +720,20 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
             <ul className="patient-list">
               {report.pedigree.map((person) => (
                 <li key={person.id}>
-                  {person.displayName}
+                  {personLabel(person, locale)}
                   {person.isProband ? ` · ${t('patient.proband')}` : ''}
-                  {person.eventCodes.length > 0 ? ` · ${person.eventCodes.join(', ')}` : ''}
+                  {person.eventCodes.length > 0
+                    ? ` · ${person.eventCodes.map((code) => siteLabel(code, locale)).join(', ')}`
+                    : ''}
                 </li>
               ))}
             </ul>
             <ul className="patient-list">
               {report.facts.map((fact) => (
                 <li key={`${fact.concept}:${fact.revision}:${fact.actorId}`}>
-                  {fact.concept}: {fact.original} · {t('patient.factSource')} {fact.source} ·{' '}
-                  {t('patient.factTier')} {fact.confirmationTier} · {t('patient.factRevision')} #{fact.revision}
+                  {conceptLabel(fact.concept, locale)}: {fact.original} · {t('patient.factSource')}{' '}
+                  {sourceKindLabel(fact.source, locale)} · {t('patient.factTier')}{' '}
+                  {confirmationTierLabel(fact.confirmationTier, locale)} · {t('patient.factRevision')} #{fact.revision}
                 </li>
               ))}
             </ul>
@@ -537,11 +745,12 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
               {codeLabel(t, 'patient.fhs7State', report.fhs7.state)} · {t('patient.fhs7Version')}{' '}
               {report.fhs7.version} · {report.fhs7.instrument}
             </p>
-            <p>{t('patient.fhs7Outcome')}: {report.fhs7.outcome}</p>
+            <p>{t('patient.fhs7Outcome')}: {fhsOutcomeLabel(report.fhs7.outcome, locale)}</p>
             <ul className="patient-list">
               {report.fhs7.items.map((item) => (
                 <li key={item.id}>
-                  {item.id}: {codeLabel(t, 'patient.fhs7Item', item.status)} · {item.rationaleCode}
+                  {fhsItemLabel(item.id, locale)}: {fhsStatusLabel(item.status, locale)} ·{' '}
+                  {rationaleLabel(item.rationaleCode, locale)}
                 </li>
               ))}
             </ul>
@@ -551,12 +760,13 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
           <section className="patient-report__section">
             <h3>{t('patient.guidanceTitle')}</h3>
             <p>
-              {codeLabel(t, 'patient.guidancePath', report.guidance.path)} · {t('patient.guidanceCatalog')}{' '}
+              {guidancePathLabel(report.guidance.path, locale)} · {t('patient.guidanceCatalog')}{' '}
               {report.guidance.catalogId} {report.guidance.catalogVersion}
             </p>
             <p>{t('patient.guidanceSources')}: {report.guidance.sourceIds.join(', ') || '—'}</p>
             <p>
-              {t('patient.guidanceTitle')}: {report.guidance.reasonCodes.join('; ') || '—'};{' '}
+              {t('patient.guidanceReasons')}:{' '}
+              {report.guidance.reasonCodes.map((code) => guidanceReasonLabel(code, locale)).join('; ') || '—'};{' '}
               {report.guidance.ruleIds.join('; ') || '—'}
             </p>
             {report.guidance.reviewRequired ? <p>{t('patient.reviewRequired')}</p> : null}
