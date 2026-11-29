@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10251f">
+  <meta name="description" content="Vestal é um protótipo bilíngue que transforma história familiar em um heredograma revisável e vinculado a evidências. Explore um caso sintético.">
+  <meta property="og:title" content="Vestal | História familiar com evidência">
+  <meta property="og:description" content="Uma demonstração interativa de história familiar, triagem e revisão profissional. Projeto para o Hack Brasil 2026.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://marcosdecarvalho.github.io/vestal-open/">
+  <title>Vestal | História familiar com evidência</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAvklEQVR42mNkwAEEVOX/M1ARfLj9kBGbOCOtLSbkECZ6Wo7NDiZ6Wo7NLiZ6W47uCBZKDNl4Yj6c7W+RSJYZjOT6HtlyShzBRC3L8YlT3QHUBEPTAbjimm5pAJtl5OYCiqIAZim5lo8mwlEHDAoHEKwLyCleSSkfWCg1gNx6Y/BHAaXVLbH6mWhR3ZKifzQbDrwDcPVY6AE+3H7IyESLBgcp+hkHomOC3EVjItR5pHX/kImYHiwtO6eMA909BwB9xFPXCSqbZQAAAABJRU5ErkJggg==">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#conteudo" data-copy="skip">Pular para o conteúdo</a>
+  <header class="top">
+    <div class="top-inner shell">
+      <a class="brand" href="#inicio" aria-label="Vestal"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Vestal</a>
+      <nav class="nav" aria-label="Navegação principal" data-label="nav">
+        <a href="#caso" data-copy="navCase">Caso interativo</a>
+        <a href="#recursos" data-copy="navFeatures">Recursos</a>
+      </nav>
+      <div class="locale" role="group" aria-label="Idioma" data-label="language">
+        <button type="button" lang="pt-BR" data-lang="pt-BR" aria-pressed="true" aria-label="Português do Brasil">PT</button>
+        <button type="button" lang="en-US" data-lang="en-US" aria-pressed="false" aria-label="US English">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <div class="opening">
+      <section class="hero shell" id="inicio" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow event"><span></span>Hack Brasil 2026</p>
+          <h1 id="hero-title" data-copy="heroTitle">História familiar,<br><em>com evidência.</em></h1>
+          <p class="hero-lede" data-copy="heroLede">Vestal organiza relatos familiares em um heredograma revisável. Cada informação pode ser conferida antes de apoiar a triagem hereditária do câncer de mama e a conversa com um profissional de saúde.</p>
+          <div class="actions">
+            <a class="button primary" href="#caso"><span data-copy="heroCta">Explorar um caso</span><span aria-hidden="true">↘</span></a>
+            <a class="text-link" href="https://github.com/marcosdecarvalho/vestal-open"><span data-copy="source">Código no GitHub</span> <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <figure class="hero-figure">
+          <div class="figure-head">
+            <span data-copy="graphTitle">Heredograma</span>
+            <span class="figure-badge" data-copy="syntheticCase">Caso sintético</span>
+          </div>
+          <div class="diagram" role="img" aria-label="Heredograma ilustrativo de três gerações. A avó materna e a mãe têm relatos de câncer. A pessoa avaliada está destacada." data-label="diagram">
+            <span class="gen gen-one" data-copy="generationOne">Avós</span>
+            <span class="gen gen-two" data-copy="generationTwo">Pais</span>
+            <span class="gen gen-three" data-copy="generationThree">Pessoa avaliada</span>
+            <div class="edge horiz edge-a"></div><div class="edge horiz edge-b"></div>
+            <div class="edge edge-e"></div><div class="edge edge-f"></div>
+            <div class="edge horiz edge-i"></div><div class="edge edge-j"></div>
+            <span class="node square n1"></span><span class="node affected n2"></span>
+            <span class="node square n3"></span><span class="node n4"></span>
+            <span class="node affected n5"></span><span class="node square n6"></span>
+            <span class="node focus n7"></span>
+          </div>
+          <figcaption class="figure-caption"><span class="legend"><i class="legend-affected"></i><span data-copy="legendEvent">História de câncer</span></span><span class="legend"><i class="legend-person"></i><span data-copy="legendPerson">Pessoa avaliada</span></span></figcaption>
+        </figure>
+      </section>
+      <div class="hero-trailer shell"><span data-copy="trailer">Do relato original à revisão profissional</span><span class="trailer-line" aria-hidden="true"></span><span data-copy="trailerEnd">Protótipo · dados sintéticos</span></div>
+    </div>
+
+  <section class="section sample shell" id="caso" aria-labelledby="case-title">
+    <div class="section-intro">
+      <p class="eyebrow" data-copy="caseEyebrow">Demonstração interativa</p>
+      <h2 id="case-title" data-copy="caseTitle">Acompanhe um caso.</h2>
+      <p data-copy="caseLede">Percorra uma história fictícia, da confirmação de um relato familiar à revisão do relatório pelo profissional.</p>
+    </div>
+    <div class="case-window">
+      <div class="case-top">
+        <div class="case-identity"><span class="case-icon" aria-hidden="true">V</span><div><strong data-copy="caseName">História de Marina</strong><small data-copy="caseMeta">Caso fictício · Brasil</small></div></div>
+        <span class="case-tag" data-copy="caseTag">Demonstração guiada</span>
+      </div>
+      <div class="steps" role="group" aria-label="Etapas do caso" data-label="steps">
+        <button type="button" aria-pressed="true" data-step="0"><span>01</span> <b data-copy="stepOne">Registrar relato</b></button>
+        <button type="button" aria-pressed="false" data-step="1"><span>02</span> <b data-copy="stepTwo">Conferir evidência</b></button>
+        <button type="button" aria-pressed="false" data-step="2"><span>03</span> <b data-copy="stepThree">Revisar relatório</b></button>
+      </div>
+      <div class="case-content" aria-live="polite" aria-atomic="true">
+        <div class="case-explanation">
+          <p class="eyebrow" id="demo-kicker">Relato original</p>
+          <h3 id="demo-title">Comece pelo que a família sabe.</h3>
+          <p id="demo-body">Marina registra a informação em suas próprias palavras. O texto fica disponível para conferência e esclarecimento.</p>
+        </div>
+        <div class="evidence">
+          <span class="evidence-label" id="demo-label">Relato de Marina</span>
+          <p class="evidence-main" id="demo-main">“Minha mãe teve câncer de mama aos 54 anos.”</p>
+          <p class="evidence-detail" id="demo-detail">A idade se refere ao diagnóstico da mãe.</p>
+        </div>
+      </div>
+      <div class="case-bottom">
+        <span id="demo-progress">Etapa 1 de 3</span>
+        <button type="button" class="next" id="next-step"><span id="next-label">Próxima etapa</span><span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section feature-band" id="recursos" aria-labelledby="features-title">
+    <div class="shell">
+      <div class="section-intro feature-intro">
+        <p class="eyebrow" data-copy="featureEyebrow">Recursos do Vestal</p>
+        <h2 id="features-title" data-copy="featureTitle">Uma história que pode ser conferida.</h2>
+        <p data-copy="featureLede">Quem preenche consegue registrar o que sabe. Quem revisa consegue identificar a origem da informação e pedir esclarecimentos.</p>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <div class="feature-icon icon-tree" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-copy="treeTitle">Heredograma editável</h3>
+          <p data-copy="treeBody">Organize parentescos e eventos de câncer por geração. Confira a informação no gráfico ou na lista de familiares.</p>
+        </article>
+        <article class="card">
+          <div class="feature-icon icon-source" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-copy="evidenceTitle">Evidência rastreável</h3>
+          <p data-copy="evidenceBody">Mantenha o relato original ligado ao registro. Confirme, corrija ou esclareça informações ambíguas antes de usá-las na triagem.</p>
+        </article>
+        <article class="card">
+          <div class="feature-icon icon-screen" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-copy="screenTitle">Triagem FHS-7</h3>
+          <p data-copy="screenBody">Revise os sete itens com a evidência de cada resposta e veja onde ainda faltam informações.</p>
+          <a class="reference" href="https://doi.org/10.1186/1471-2407-9-283"><span data-copy="fhsReference">Estudo do FHS-7</span> ↗</a>
+        </article>
+        <article class="card">
+          <div class="feature-icon icon-report" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-copy="reviewTitle">Revisão profissional</h3>
+          <p data-copy="reviewBody">Envie uma revisão específica. O profissional pode consultar o relatório, analisar a evidência e solicitar esclarecimentos.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section scope shell" aria-labelledby="scope-title">
+    <div class="scope-copy">
+      <p class="eyebrow" data-copy="scopeEyebrow">Aplicação e escopo</p>
+      <h2 id="scope-title" data-copy="scopeTitle">Prepare a próxima conversa.</h2>
+      <p data-copy="scopeBody">O Vestal foi concebido para ajudar a preparar uma consulta ou apoiar a coleta de história familiar em serviços de saúde. O foco é permitir que a pessoa e o profissional revisem a mesma história, mesmo quando ela está incompleta.</p>
+      <a class="button secondary" href="https://github.com/marcosdecarvalho/vestal-open"><span data-copy="source">Código no GitHub</span><span aria-hidden="true">↗</span></a>
+    </div>
+    <dl class="scope-list">
+      <div><dt data-copy="localesTitle">Português e inglês</dt><dd data-copy="localesBody">A interface e os relatórios podem mudar de idioma sem mudar o caso ou a jurisdição escolhida.</dd></div>
+      <div><dt data-copy="limitsTitle">Limites clínicos</dt><dd data-copy="limitsBody">Protótipo para demonstração com dados fictícios. A triagem FHS-7 apoia revisão profissional. O cálculo numérico BCRAT permanece indisponível.</dd></div>
+      <div><dt data-copy="demoTitle">Como experimentar</dt><dd data-copy="demoBody">Use o caso guiado desta página sem cadastro. A demonstração não solicita dados de saúde, não chama IA ao vivo e não oferece diagnóstico ou orientação médica individual.</dd></div>
+    </dl>
+  </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="shell footer-inner">
+      <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Vestal</a>
+      <p data-copy="footer">Protótipo para o Hack Brasil 2026</p>
+      <a href="#inicio"><span data-copy="top">Voltar ao início</span> ↑</a>
+    </div>
+  </footer>
+</body>
+</html>
