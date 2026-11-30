@@ -4,7 +4,14 @@ import type { Assessment, InterfaceLocale } from '../../domain/assessment'
 import type { PatientReportSnapshot } from '../../features/patient-workspace/types'
 
 export type ActorRole = 'owner' | 'physician'
-export type CaseStatus = 'new' | 'claimed' | 'in_review' | 'forwarded'
+/** `in_review` is retained only for historical records; `reviewed` is terminal. */
+export type CaseStatus =
+  | 'new'
+  | 'claimed'
+  | 'awaiting_info'
+  | 'in_review'
+  | 'reviewed'
+  | 'forwarded'
 export type Fhs7Outcome = 'positive' | 'indeterminate' | 'negative'
 export type BcratState = 'not_applicable' | 'eligible_unverified' | 'not_eligible'
 export type Jurisdiction = 'BR' | 'US'
@@ -26,21 +33,47 @@ export interface AuditEvent {
   readonly revision: number
   readonly type: string
   readonly detailCode: string
+  /** Verbatim synthetic content needed to reconstruct an action, never an ID. */
+  readonly detailText?: string
+  /** Evidence revision a review actually decided; absent for seed/legacy fallback. */
+  readonly evidenceRevision?: number
+  /** Sender context preserved with a transfer. */
+  readonly context?: string
 }
 
 export interface CaseTask {
   readonly id: string
+  readonly kind: 'follow_up'
   readonly titleCode: string
+  readonly note: string | undefined
+  readonly dueDate: string | undefined
   readonly createdAt: string
   readonly createdBy: string
   readonly done: boolean
 }
 
+/** Verbatim evidence reference carried with a targeted clarification. */
+export interface ClarificationEvidenceRef {
+  readonly code: string
+  readonly labelCode: string
+  readonly sourceText: string
+  readonly subjectId: string | undefined
+}
+
+/** Server-derived choices from the submitted revision under review. */
+export interface ClarificationChoice extends ClarificationEvidenceRef {
+  readonly kind: 'unresolved' | 'fhs7'
+}
+
 export interface CaseMessage {
   readonly id: string
+  readonly kind: 'message' | 'contact' | 'clarification'
   readonly fromActorId: string
   readonly toActorId: string
+  /** The clinician's actual question or message, always kept verbatim. */
   readonly body: string
+  readonly targetCodes: readonly string[] | undefined
+  readonly evidence?: readonly ClarificationEvidenceRef[]
   readonly at: string
 }
 
@@ -68,6 +101,8 @@ export interface SubmittedSnapshot {
   readonly fhs7Outcome: Fhs7Outcome
   readonly fhs7Version: string
   readonly bcratState: BcratState
+  readonly bcratStatus: string
+  readonly bcratReasonCodes: readonly string[]
   readonly reportId: string | undefined
   readonly recordedAt: string
   readonly evidence: EvidenceAvailability
@@ -99,6 +134,11 @@ export interface CaseRecord {
   readonly jurisdiction: Jurisdiction
   readonly status: CaseStatus
   readonly assigneeId: string | null
+  /** A later shared revision is awaiting a new clinician decision. */
+  readonly reviewPending?: boolean
+  readonly reviewNote?: string
+  readonly reviewEvidenceRevision?: number
+  readonly forwardContext?: string
   readonly createdAt: string
   readonly updatedAt: string
   readonly revision: number
@@ -106,6 +146,9 @@ export interface CaseRecord {
   readonly fhs7Outcome: Fhs7Outcome
   readonly fhs7Indeterminate: boolean
   readonly bcratState: BcratState
+  /** Mapping status from confirmed facts; never a probability or parameter table. */
+  readonly bcratStatus?: string
+  readonly bcratReasonCodes?: readonly string[]
   /** BCRAT numbers stay disabled; these fields make their absence explicit. */
   readonly bcratProbability: null
   readonly bcratDistribution: null
@@ -136,6 +179,13 @@ export interface InboxItem {
   readonly kind: InboxKind
   readonly summaryCode: string
   readonly detailCode?: string
+  /** Actual synthetic question or message, not a code. */
+  readonly detailText?: string
+  readonly targetCodes?: readonly string[]
+  readonly evidence?: readonly ClarificationEvidenceRef[]
+  /** Short sender note carried with a transfer to another clinician. */
+  readonly context?: string
+  readonly recipientActorId?: string
   readonly assessmentRevision?: number
   readonly createdAt: string
   readonly read: boolean
@@ -184,6 +234,12 @@ export interface CaseState {
   readonly seededAt: string | null
 }
 
+/** Server-derived forwarding choices; only the display name is shown in UI copy. */
+export interface ForwardCandidate {
+  readonly actorId: string
+  readonly displayName: string
+}
+
 export interface WorkspaceFilters {
   readonly search?: string
   readonly status?: CaseStatus | 'all'
@@ -201,6 +257,8 @@ export interface CohortMetrics {
   readonly fhs7Counts: Readonly<Record<Fhs7Outcome, number>>
   readonly bcratCounts: Readonly<Record<BcratState, number>>
   readonly indeterminateCount: number
+  /** Open follow-up tasks across the authorized, filtered cohort. */
+  readonly openTaskCount: number
   readonly probabilityValues: readonly never[]
 }
 
@@ -220,6 +278,14 @@ export interface MutationRequest {
   readonly idempotencyKey: string
   readonly targetActorId?: string
   readonly body?: string
+  readonly note?: string
+  readonly dueDate?: string
+  readonly reason?: string
+  readonly itemCodes?: readonly string[]
+  /** Case/submitted evidence revision the action was composed against. */
+  readonly expectedEvidenceRevision?: number
+  /** Short note shown to the recipient when forwarding. */
+  readonly context?: string
 }
 
 export interface OperationResult {

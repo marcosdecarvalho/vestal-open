@@ -133,6 +133,34 @@ const CONCEPTS: Record<string, ByLocale> = {
     'pt-BR': 'Origem nos Estados Unidos',
     'en-US': 'US origin',
   },
+  'model.usReferenceSubgroup': {
+    'pt-BR': 'Subgrupo de referência nos EUA',
+    'en-US': 'U.S. reference subgroup',
+  },
+  'assessment.exactAgeYears': {
+    'pt-BR': 'Idade exata na avaliação',
+    'en-US': 'Exact age at assessment',
+  },
+  'history.dcisOrLcis': {
+    'pt-BR': 'DCIS ou LCIS prévio',
+    'en-US': 'Prior DCIS or LCIS',
+  },
+  'history.brca1OrBrca2Variant': {
+    'pt-BR': 'Variante patogênica BRCA1/BRCA2',
+    'en-US': 'BRCA1/BRCA2 pathogenic variant',
+  },
+  'history.rareBreastCancerSyndrome': {
+    'pt-BR': 'Síndrome rara de câncer de mama',
+    'en-US': 'Rare breast cancer syndrome',
+  },
+  'bcrat.familyCoverageComplete': {
+    'pt-BR': 'Cobertura familiar confirmada',
+    'en-US': 'Family coverage confirmed',
+  },
+  'bcrat.firstDegreeBreastCancerCount': {
+    'pt-BR': 'Contagem de câncer de mama em primeiro grau',
+    'en-US': 'First-degree breast cancer count',
+  },
 }
 
 const RELATIONSHIP_KINDS: Record<string, ByLocale> = {

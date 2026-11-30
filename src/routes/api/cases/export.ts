@@ -19,6 +19,8 @@ export const Route = createFileRoute('/api/cases/export')({
         }
         const revisionText = url.searchParams.get('revision')
         const revision = revisionText === null ? undefined : Number(revisionText)
+        const caseRevisionText = url.searchParams.get('expectedCaseRevision')
+        const expectedCaseRevision = caseRevisionText === null ? undefined : Number(caseRevisionText)
         return jsonResponse(
           await callCaseStore(env, {
             op: 'export',
@@ -27,6 +29,9 @@ export const Route = createFileRoute('/api/cases/export')({
             caseId,
             renderLocale: url.searchParams.get('renderLocale') === 'en-US' ? 'en-US' : 'pt-BR',
             ...(revision !== undefined && Number.isInteger(revision) ? { revision } : {}),
+            ...(expectedCaseRevision !== undefined && Number.isInteger(expectedCaseRevision)
+              ? { expectedCaseRevision }
+              : {}),
             ...(url.searchParams.get('reportId') === null
               ? {}
               : { reportId: url.searchParams.get('reportId')!.slice(0, 80) }),

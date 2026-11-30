@@ -1,0 +1,34 @@
+profile_id	T1	Race	N_Biop	HypPlas	AgeMen	Age1st	N_Rels	coverage_note
+P01	35	1	0	99	99	98	0	lower public age; nulliparous; white
+P02	40	1	1	0	14	24	1	one biopsy without atypia; menarche boundary
+P03	49	1	1	1	13	22	2	just below age-50 relative-risk change
+P04	50	1	1	1	13	22	2	just at age-50 relative-risk change
+P05	85	1	0	99	12	30	0	upper public age; older first birth
+P06	55	2	1	0	12	27	2	african-american recoding; first birth removed
+P07	45	3	2	1	11	25	2	us-born hispanic recoding; two biopsies with atypia
+P08	60	4	0	99	99	98	0	other/unknown US reference group
+P09	38	5	2	99	14	30	1	foreign-born hispanic recoding
+P10	52	6	1	0	13	22	2	chinese; asian relative-count pooling
+P11	65	7	0	99	12	20	0	japanese
+P12	47	8	1	1	14	28	1	filipino; atypia and 25-29 first birth
+P13	70	9	0	99	11	19	0	hawaiian; early menarche and first birth
+P14	75	10	2	0	99	98	2	other pacific islander; nulliparous
+P15	58	11	1	99	13	24	1	other asian; unknown atypia sentinel
+P16	44	1	99	99	14	30	2	unknown biopsy count recoded to zero
+P17	36	1	2	1	11	19	0	two biopsies with atypia; earliest reproductive bins
+P18	61	1	2	0	12	24	1	two biopsies without atypia
+P19	53	1	0	99	13	22	99	unknown first-degree-relative count sentinel
+P20	67	1	0	99	99	98	2	nulliparous with two affected relatives
+P21	72	1	1	0	14	30	1	30-or-older first birth
+P22	39	1	0	99	99	98	0	unknown menarche with nulliparity
+P23	48	2	0	99	11	20	2	african-american menarche pooling at age 11
+P24	42	3	1	1	11	25	0	us-born hispanic menarche removed
+P25	56	6	2	99	12	27	2	chinese relative-count pooling with unknown atypia
+P26	41	1	0	99	12	25	1	25-29 first-birth bin
+P27	64	1	2	99	14	20	0	unknown atypia with two biopsies
+P28	79	1	0	99	13	22	0	above US routine band but inside BCRAT applicability
+P29	84	1	1	1	12	30	1	near upper public age with atypia
+P30	35	4	1	99	13	26	2	unknown atypia sentinel in other-group
+D01	20	1	0	99	14	98	0	R numeric domain below public applicability
+D02	89	1	0	99	12	30	0	R numeric domain above public applicability
+D03	34	1	0	99	13	22	0	one year below public applicability

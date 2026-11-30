@@ -13,11 +13,15 @@ import {
   replaySuccessorCommands,
 } from '../assessment/saved'
 import { deriveCaseSummary } from '../assessment/summary'
+import { projectPatientAssessment, projectPatientResponse } from '../assessment/patient-projection'
+import type { BcratServerDependencies } from '../assessment/bcrat-service'
 import { seedState } from './seed'
 import type {
   AuditEvent,
   BcratState,
   CaseRecord,
+  ClarificationChoice,
+  ClarificationEvidenceRef,
   CaseState,
   CohortMetrics,
   Fhs7Outcome,
@@ -33,7 +37,7 @@ import type {
 } from './types'
 
 export type StoreMessage =
-  | { readonly op: 'seed'; readonly actorId: string; readonly now: string }
+  | { readonly op: 'seed'; readonly actorId: string; readonly now: string; readonly jury?: boolean }
   | { readonly op: 'session'; readonly actorId: string; readonly now: string }
   | {
       readonly op: 'workspace'
@@ -41,7 +45,14 @@ export type StoreMessage =
       readonly now: string
       readonly filters: WorkspaceFilters
     }
-  | { readonly op: 'detail'; readonly actorId: string; readonly now: string; readonly caseId: string }
+  | {
+      readonly op: 'detail'
+      readonly actorId: string
+      readonly now: string
+      readonly caseId: string
+      readonly revision?: number
+      readonly reportId?: string
+    }
   | {
       readonly op: 'export'
       readonly actorId: string
@@ -50,6 +61,7 @@ export type StoreMessage =
       readonly renderLocale?: InterfaceLocale
       readonly revision?: number
       readonly reportId?: string
+      readonly expectedCaseRevision?: number
     }
   | { readonly op: 'inbox'; readonly actorId: string; readonly now: string }
   | {
@@ -188,6 +200,18 @@ function replayOrFail(
   return ok(previous.response)
 }
 
+/** Patient replays project stored bodies so older records cannot leak runs. */
+function replayPatientOrFail(
+  state: CaseState,
+  key: string,
+  fingerprint: string,
+  actorId: string,
+): OperationResult | undefined {
+  const replay = replayOrFail(state, key, fingerprint, actorId)
+  if (replay === undefined) return undefined
+  return { ...replay, body: projectPatientResponse(replay.body) }
+}
+
 function remember(
   state: CaseState,
   key: string,
@@ -279,7 +303,14 @@ function zeroCounts<T extends string>(values: readonly T[]): Record<T, number> {
 }
 
 export function computeMetrics(cases: readonly CaseRecord[], now: string): CohortMetrics {
-  const statusCounts = zeroCounts<CaseRecord['status']>(['new', 'claimed', 'in_review', 'forwarded'])
+  const statusCounts = zeroCounts<CaseRecord['status']>([
+    'new',
+    'claimed',
+    'awaiting_info',
+    'in_review',
+    'reviewed',
+    'forwarded',
+  ])
   const fhs7Counts = zeroCounts<Fhs7Outcome>(['positive', 'indeterminate', 'negative'])
   const bcratCounts = zeroCounts<BcratState>([
     'not_applicable',
@@ -287,11 +318,13 @@ export function computeMetrics(cases: readonly CaseRecord[], now: string): Cohor
     'not_eligible',
   ])
   let indeterminateCount = 0
+  let openTaskCount = 0
   for (const record of cases) {
     statusCounts[record.status] += 1
     fhs7Counts[record.fhs7Outcome] += 1
     bcratCounts[record.bcratState] += 1
     if (record.fhs7Indeterminate) indeterminateCount += 1
+    openTaskCount += record.tasks.filter((task) => !task.done).length
   }
   return {
     denominator: cases.length,
@@ -301,6 +334,7 @@ export function computeMetrics(cases: readonly CaseRecord[], now: string): Cohor
     fhs7Counts,
     bcratCounts,
     indeterminateCount,
+    openTaskCount,
     probabilityValues: [],
   }
 }
@@ -313,6 +347,7 @@ function caseSummary(record: CaseRecord) {
     jurisdiction: record.jurisdiction,
     status: record.status,
     assigneeId: record.assigneeId,
+    reviewPending: record.reviewPending === true,
     updatedAt: record.updatedAt,
     revision: record.revision,
     fhs7Outcome: record.fhs7Outcome,
@@ -331,6 +366,28 @@ function actorSummary(actor: PhysicianRecord) {
   }
 }
 
+/**
+ * Forwarding choices are computed server-side for each authorized case. The
+ * browser never supplies an unverified recipient and only renders display names.
+ */
+function forwardCandidates(
+  state: CaseState,
+  cases: readonly CaseRecord[],
+  actorId: string,
+): Record<string, { actorId: string; displayName: string }[]> {
+  const activePhysicians = Object.values(state.physicians).filter(
+    (candidate) => candidate.active && candidate.role === 'physician' && candidate.actorId !== actorId,
+  )
+  return Object.fromEntries(
+    cases.map((record) => [
+      record.id,
+      activePhysicians
+        .filter((candidate) => candidate.jurisdictions.includes(record.jurisdiction))
+        .map((candidate) => ({ actorId: candidate.actorId, displayName: candidate.displayName })),
+    ]),
+  )
+}
+
 function withCase(state: CaseState, record: CaseRecord): CaseState {
   return { ...state, cases: { ...state.cases, [record.id]: record } }
 }
@@ -341,6 +398,9 @@ function auditOf(
   now: string,
   type: string,
   detailCode: string,
+  detailText?: string,
+  evidenceRevision?: number,
+  context?: string,
 ): AuditEvent {
   return {
     id: `audit_${record.id}_${record.revision}_${type}`,
@@ -351,6 +411,9 @@ function auditOf(
     revision: record.revision,
     type,
     detailCode,
+    ...(detailText === undefined ? {} : { detailText }),
+    ...(evidenceRevision === undefined ? {} : { evidenceRevision }),
+    ...(context === undefined ? {} : { context }),
   }
 }
 
@@ -365,9 +428,9 @@ const MUTATION_AUDIT: Record<MutationRequest['type'], string> = {
 }
 
 function mutationDetail(request: MutationRequest): string {
-  if (request.type === 'forward') return `audit.forwardTo:${request.targetActorId ?? ''}`
-  if (request.type === 'message') return `audit.messageTo:${request.targetActorId ?? ''}`
-  if (request.type === 'addTask') return `audit.task:${(request.body ?? 'task.followUp').slice(0, 64)}`
+  if (request.type === 'forward') return 'audit.forwardTo'
+  if (request.type === 'message') return 'audit.messageTo'
+  if (request.type === 'addTask') return `audit.task:${request.note === undefined ? 'task.followUp' : 'task.withNote'}`
   return MUTATION_AUDIT[request.type]
 }
 
@@ -398,6 +461,12 @@ function applyMutation(
     caseId: request.caseId,
     targetActorId: request.targetActorId,
     body: request.body,
+    note: request.note,
+    dueDate: request.dueDate,
+    reason: request.reason,
+    itemCodes: request.itemCodes,
+    expectedEvidenceRevision: request.expectedEvidenceRevision,
+    context: request.context,
   })
   const previous = state.idempotency[request.idempotencyKey]
   if (previous !== undefined) {
@@ -427,10 +496,32 @@ function applyMutation(
   let assigneeId = record.assigneeId
   let tasks = record.tasks
   let messages = record.messages
+  let reviewPending = record.reviewPending === true
+  let reviewNote = record.reviewNote
+  let reviewEvidenceRevision = record.reviewEvidenceRevision
+  let forwardContext = record.forwardContext
   let nextState = state
   let auditDetail = mutationDetail(request)
+  let auditText: string | undefined
+  let auditEvidenceRevision: number | undefined
+  let auditContext: string | undefined
   let inboxActor: string | undefined
   let inboxKind: InboxItem['kind'] | undefined
+  let inboxText: string | undefined
+  let inboxTargetCodes: readonly string[] | undefined
+  let messageEvidence: readonly ClarificationEvidenceRef[] | undefined
+  let inboxEvidence: readonly ClarificationEvidenceRef[] | undefined
+  let inboxContext: string | undefined
+  let inboxRecipientActorId: string | undefined
+
+  const text = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim()
+    return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed.slice(0, 1000)
+  }
+  const itemCodes = (request.itemCodes ?? [])
+    .filter((code): code is string => typeof code === 'string')
+    .map((code) => code.slice(0, 80))
+    .filter((code) => code.length > 0)
 
   if (request.type === 'claim') {
     if (record.assigneeId !== null && actor.role !== 'owner') {
@@ -440,38 +531,64 @@ function applyMutation(
     status = 'claimed'
   } else if (request.type === 'forward') {
     const target = request.targetActorId === undefined ? undefined : actorRecord(state, request.targetActorId)
-    if (target === undefined || target.role !== 'physician') {
+    const context = text(request.context)
+    if (target === undefined || target.role !== 'physician' || target.actorId === actor.actorId) {
       return { state, result: fail(422, 'recipient_unavailable') }
     }
     if (!target.jurisdictions.includes(record.jurisdiction)) {
       return { state, result: fail(422, 'recipient_out_of_scope') }
     }
+    if (context === undefined) return { state, result: fail(422, 'context_required') }
     assigneeId = target.actorId
     status = 'forwarded'
+    forwardContext = context
     inboxActor = target.actorId
     inboxKind = 'forwarded'
+    inboxText = context
+    inboxContext = context
+    inboxRecipientActorId = target.actorId
+    auditText = target.displayName
+    auditContext = context
   } else if (request.type === 'message') {
     const target =
       request.targetActorId === undefined ? undefined : actorRecord(state, request.targetActorId)
-    if (target === undefined) return { state, result: fail(422, 'recipient_unavailable') }
+    const body = text(request.body)
+    if (target === undefined || target.role !== 'physician' || body === undefined) {
+      return { state, result: fail(422, 'recipient_unavailable') }
+    }
+    if (!target.jurisdictions.includes(record.jurisdiction)) {
+      return { state, result: fail(422, 'recipient_out_of_scope') }
+    }
     messages = [
       ...record.messages,
       {
         id: `msg_${record.id}_${nextRevision}`,
+        kind: 'message',
         fromActorId: actor.actorId,
         toActorId: target.actorId,
-        body: (request.body ?? '').slice(0, 1000),
+        body,
+        targetCodes: undefined,
         at: now,
       },
     ]
     inboxActor = target.actorId
     inboxKind = 'message'
+    inboxText = body
+    auditText = body
   } else if (request.type === 'addTask') {
+    const note = text(request.note)
+    const dueDate = request.dueDate
+    if (dueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+      return { state, result: fail(422, 'invalid_request') }
+    }
     tasks = [
       ...record.tasks,
       {
         id: `task_${record.id}_${nextRevision}`,
+        kind: 'follow_up',
         titleCode: 'task.followUp',
+        note,
+        dueDate,
         createdAt: now,
         createdBy: actor.actorId,
         done: false,
@@ -479,30 +596,126 @@ function applyMutation(
     ]
     inboxActor = actor.actorId
     inboxKind = 'task'
+    inboxText = note
+    auditText = note === undefined ? undefined : `${note}${dueDate === undefined ? '' : ` · ${dueDate}`}`
   } else if (request.type === 'review') {
-    status = 'in_review'
-    nextRevision += 0
-  } else {
-    // Contact and clarification remain simulated actions, but a patient-linked
-    // case now delivers a synthetic inbox item to the stored owner. Seed cases
-    // have no patient recipient and retain their audit-only behaviour.
-    const patientId = record.patientLink?.patientId
-    if (patientId !== undefined && patientRecord(state, patientId) !== undefined) {
-      inboxActor = patientId
-      inboxKind = request.type
+    const link = record.patientLink
+    const currentEvidenceRevision = link?.currentSnapshotRevision
+    if (link !== undefined) {
+      const snapshot = selectSnapshot(link.snapshots, currentEvidenceRevision)
+      if (request.expectedEvidenceRevision !== currentEvidenceRevision || snapshot === undefined) {
+        return {
+          state,
+          result: fail(409, 'evidence_revision_conflict', {
+            currentRevision: record.revision,
+            currentEvidenceRevision,
+          }),
+        }
+      }
+      reviewEvidenceRevision = currentEvidenceRevision
+      auditEvidenceRevision = currentEvidenceRevision
+      auditDetail = `audit.caseReviewed:${currentEvidenceRevision}`
+    } else {
+      if (request.expectedEvidenceRevision !== undefined) {
+        return {
+          state,
+          result: fail(409, 'evidence_revision_conflict', { currentRevision: record.revision }),
+        }
+      }
+      // Seed and legacy cases have no recoverable submitted report. The review
+      // is still auditable, but no evidence revision is invented.
+      reviewEvidenceRevision = undefined
+      auditDetail = 'audit.caseReviewed.fallback'
     }
+    status = 'reviewed'
+    reviewPending = false
+    reviewNote = text(request.reason)
+    auditText = reviewNote
+  } else {
+    if (request.targetActorId !== undefined) {
+      return { state, result: fail(422, 'recipient_not_allowed') }
+    }
+    if (request.type !== 'clarification' && itemCodes.length > 0) {
+      return { state, result: fail(422, 'invalid_request') }
+    }
+    const body = text(request.body)
+    if (body === undefined) return { state, result: fail(422, 'invalid_request') }
+    const link = record.patientLink
+    const snapshot =
+      request.expectedEvidenceRevision === undefined || link === undefined
+        ? undefined
+        : selectSnapshot(link.snapshots, request.expectedEvidenceRevision)
+    if (request.expectedEvidenceRevision !== undefined && snapshot === undefined) {
+      return {
+        state,
+        result: fail(409, 'evidence_revision_conflict', {
+          currentRevision: record.revision,
+          currentEvidenceRevision: link?.currentSnapshotRevision,
+        }),
+      }
+    }
+    let resolved: { readonly refs: ClarificationEvidenceRef[]; readonly valid: boolean } = {
+      refs: [],
+      valid: true,
+    }
+    if (request.type === 'clarification' && itemCodes.length > 0) {
+      if (snapshot === undefined) {
+        return { state, result: fail(422, 'evidence_revision_required') }
+      }
+      resolved = evidenceForCodes(snapshot, itemCodes)
+      if (!resolved.valid) {
+        return { state, result: fail(422, 'invalid_evidence_selection') }
+      }
+      messageEvidence = resolved.refs
+      inboxEvidence = resolved.refs
+    }
+    const patientId = link?.patientId
+    const recipient = patientId === undefined ? undefined : patientRecord(state, patientId)
+    messages = [
+      ...record.messages,
+      {
+        id: `msg_${record.id}_${nextRevision}`,
+        kind: request.type,
+        fromActorId: actor.actorId,
+        toActorId: recipient?.actorId ?? 'patient.unlinked',
+        body,
+        targetCodes: itemCodes.length === 0 ? undefined : itemCodes,
+        evidence: messageEvidence,
+        at: now,
+      },
+    ]
+    // Only a linked, active patient receives a delivery; seed cases remain
+    // audit-and-case-content only, with no invented inbox entry.
+    if (recipient !== undefined) {
+      inboxActor = recipient.actorId
+      inboxKind = request.type
+      inboxText = body
+      inboxTargetCodes = itemCodes.length === 0 ? undefined : itemCodes
+    }
+    if (request.type === 'clarification') status = 'awaiting_info'
     auditDetail = `${MUTATION_AUDIT[request.type]}:${record.id}`
+    auditText =
+      resolved.refs.length === 0
+        ? body
+        : [body, ...resolved.refs.map((ref) => ref.sourceText)].join(' · ')
   }
 
   const updated: CaseRecord = {
     ...record,
     status,
     assigneeId,
+    reviewPending,
+    reviewNote,
+    reviewEvidenceRevision,
+    forwardContext,
     revision: nextRevision,
     updatedAt: now,
     tasks,
     messages,
-    audit: [...record.audit, auditOf(record, actor, now, request.type, auditDetail)],
+    audit: [
+      ...record.audit,
+      auditOf(record, actor, now, request.type, auditDetail, auditText, auditEvidenceRevision, auditContext),
+    ],
   }
   nextState = withCase(nextState, updated)
 
@@ -520,6 +733,11 @@ function applyMutation(
             assessmentRevision: record.patientLink?.currentRevision,
           }
         : {}),
+      ...(inboxText === undefined ? {} : { detailText: inboxText }),
+      ...(inboxTargetCodes === undefined ? {} : { targetCodes: inboxTargetCodes }),
+      ...(inboxEvidence === undefined ? {} : { evidence: inboxEvidence }),
+      ...(inboxContext === undefined ? {} : { context: inboxContext }),
+      ...(inboxRecipientActorId === undefined ? {} : { recipientActorId: inboxRecipientActorId }),
       createdAt: now,
       read: false,
     })
@@ -531,6 +749,8 @@ function applyMutation(
     status: updated.status,
     assigneeId: updated.assigneeId,
     type: request.type,
+    inboxDelivered: inboxActor !== undefined,
+    evidenceRevision: auditEvidenceRevision,
     idempotencyKey: request.idempotencyKey,
   }
   nextState = {
@@ -604,20 +824,141 @@ function frozenReport(
   return report === undefined ? undefined : { ...report, source: 'submitted' as const }
 }
 
+/** Compact, version-derived evidence for the case detail header and groups. */
+function detailEvidence(record: CaseRecord, snapshot?: SubmittedSnapshot) {
+  const report = frozenReport(snapshot, 'pt-BR') ?? frozenReport(snapshot, 'en-US')
+  const latestRevision = record.patientLink?.currentSnapshotRevision
+  const revision = snapshot?.revision
+  const available = report !== undefined
+  const outcome = report?.fhs7.outcome
+  const factCodes = available
+    ? [...new Set((report?.facts ?? []).map((fact) => fact.concept))]
+    : record.factCodes
+  const pedigreeCodes = available
+    ? [
+        ...new Set([
+          ...(report?.pedigree ?? []).map((person) =>
+            person.isProband ? 'pedigree.proband' : `pedigree.${person.id}`,
+          ),
+          ...(report?.pedigree ?? []).flatMap((person) =>
+            person.relationshipCodes.map((code) => `pedigree.${code}`),
+          ),
+        ]),
+      ]
+    : record.pedigreeCodes
+  const sourceIds = available
+    ? [
+        ...new Set([
+          ...(report?.facts ?? []).map((fact) => fact.source),
+          ...(report?.guidance.sourceIds ?? []),
+        ]),
+      ]
+    : record.sourceIds
+  const proposalCodes = available
+    ? (report?.reviewQueue ?? []).map((item) => `${item.status}:${item.concept}`)
+    : record.proposalCodes
+  return {
+    revision,
+    latestRevision,
+    historical: revision !== undefined && latestRevision !== undefined && revision !== latestRevision,
+    source: available ? ('submitted' as const) : ('case' as const),
+    reportId: snapshot?.reportId,
+    availability: snapshot?.evidence.state ?? 'unavailable',
+    factCodes,
+    pedigreeCodes,
+    sourceIds,
+    proposalCodes,
+    fhs7Outcome: outcome === 'positive' || outcome === 'indeterminate' || outcome === 'negative'
+      ? outcome
+      : undefined,
+    fhs7Items: (report?.fhs7.items ?? []).map((item) => ({
+      id: item.id,
+      status: item.status,
+      rationaleCode: item.rationaleCode,
+    })),
+    guidanceJurisdiction: report?.guidance.jurisdiction ?? record.jurisdiction,
+    guidancePath: report?.guidance.path,
+    guidanceSourceIds: report?.guidance.sourceIds ?? [],
+    bcratAvailable: false,
+    bcratReasonCode: 'bcrat.unavailable',
+  }
+}
+
+/**
+ * Clarification choices are derived only from a frozen submitted revision. The
+ * browser receives stable codes plus verbatim source text; presentation labels
+ * stay in the locale layer. Seed and unrecoverable legacy snapshots yield no
+ * targeted choices rather than invented evidence.
+ */
+export function clarificationChoicesFor(snapshot: SubmittedSnapshot | undefined): ClarificationChoice[] {
+  const report = frozenReport(snapshot, 'pt-BR') ?? frozenReport(snapshot, 'en-US')
+  if (report === undefined) return []
+  const choices: ClarificationChoice[] = []
+  const seen = new Set<string>()
+  const push = (choice: ClarificationChoice): void => {
+    if (seen.has(choice.code)) return
+    seen.add(choice.code)
+    choices.push(choice)
+  }
+  for (const item of report.reviewQueue) {
+    if (item.status !== 'proposed' && item.status !== 'contradicted' && item.status !== 'rejected') continue
+    push({
+      kind: 'unresolved',
+      code: `review:${item.status}:${item.concept}:${item.subjectId}`,
+      labelCode: item.concept,
+      sourceText: item.original,
+      subjectId: item.subjectId,
+    })
+  }
+  for (const item of report.fhs7.items) {
+    if (item.status !== 'unknown' && item.status !== 'conflicting') continue
+    const related = report.reviewQueue.find((entry) => entry.concept === item.id || entry.status === item.status)
+    push({
+      kind: 'fhs7',
+      code: `fhs:${item.id}:${item.rationaleCode}`,
+      labelCode: item.id,
+      sourceText: related?.original ?? `${item.status} · ${item.rationaleCode}`,
+      subjectId: related?.subjectId,
+    })
+  }
+  return choices.slice(0, 24)
+}
+
+function evidenceForCodes(
+  snapshot: SubmittedSnapshot | undefined,
+  codes: readonly string[],
+): { readonly refs: ClarificationEvidenceRef[]; readonly valid: boolean } {
+  if (codes.length === 0) return { refs: [], valid: true }
+  const choices = clarificationChoicesFor(snapshot)
+  const refs = codes.flatMap((code) => {
+    const choice = choices.find((entry) => entry.code === code)
+    return choice === undefined
+      ? []
+      : [{
+          code: choice.code,
+          labelCode: choice.labelCode,
+          sourceText: choice.sourceText,
+          subjectId: choice.subjectId,
+        }]
+  })
+  return { refs, valid: refs.length === codes.length }
+}
+
 function patientAudit(
   caseId: string,
   patientId: string,
   now: string,
   type: string,
   detailCode: string,
+  revision: number,
 ): AuditEvent {
   return {
-    id: `audit_${caseId}_${type}`,
+    id: `audit_${caseId}_${type}_${revision}`,
     caseId,
     actorId: patientId,
     actorRole: 'patient',
     at: now,
-    revision: type === 'patientSubmitted' ? 1 : 2,
+    revision,
     type,
     detailCode,
   }
@@ -627,6 +968,7 @@ function patientAudit(
 export function applyOperation(
   state: CaseState,
   message: StoreMessage,
+  bcratDependencies: BcratServerDependencies = {},
 ): { readonly state: CaseState; readonly result: OperationResult } {
   const patientOp = isPatientOp(message.op)
   const patient = patientOp ? patientRecord(state, message.actorId) : undefined
@@ -643,7 +985,7 @@ export function applyOperation(
       if (actor === undefined || actor.role !== 'owner' || !actor.active) {
         return { state, result: fail(403, 'owner_required') }
       }
-      const seeded = seedState(state)
+      const seeded = seedState(state, message.jury)
       return {
         state: seeded,
         result: ok({
@@ -688,7 +1030,7 @@ export function applyOperation(
         state,
         result: ok({
           actor: patientSummary(patient),
-          assessment: saved === undefined ? null : saved.assessment,
+          assessment: saved === undefined ? null : projectPatientAssessment(saved.assessment),
           saved: saved === undefined ? null : savedSummary(saved, state),
         }),
       }
@@ -701,7 +1043,7 @@ export function applyOperation(
         payload: message.payload,
         locale: message.locale,
       })
-      const replay = replayOrFail(state, message.idempotencyKey, fingerprint, patient.actorId)
+      const replay = replayPatientOrFail(state, message.idempotencyKey, fingerprint, patient.actorId)
       if (replay !== undefined) return { state, result: replay }
       const assessmentId = serverAssessmentIdFor(patient.actorId)
       if (ownAssessment(state, patient.actorId, assessmentId) !== undefined) {
@@ -716,6 +1058,7 @@ export function applyOperation(
         asAssessmentId(assessmentId),
         message.now,
         `adopt_${message.idempotencyKey}`,
+        bcratDependencies,
       )
       const saved: SavedAssessment = {
         assessmentId,
@@ -726,7 +1069,11 @@ export function applyOperation(
         createdAt: message.now,
         updatedAt: message.now,
       }
-      const response = { actor: patientSummary(patient), assessment: adopted, saved: savedSummary(saved) }
+      const response = {
+        actor: patientSummary(patient),
+        assessment: projectPatientAssessment(adopted),
+        saved: savedSummary(saved),
+      }
       const next = remember(
         { ...state, assessments: { ...state.assessments, [assessmentId]: saved } },
         message.idempotencyKey,
@@ -746,7 +1093,7 @@ export function applyOperation(
         expectedRevision: message.expectedRevision,
         payload: message.payload,
       })
-      const replay = replayOrFail(state, message.idempotencyKey, fingerprint, patient.actorId)
+      const replay = replayPatientOrFail(state, message.idempotencyKey, fingerprint, patient.actorId)
       if (replay !== undefined) return { state, result: replay }
       const current = ownAssessment(state, patient.actorId, message.assessmentId)
       if (current === undefined) return { state, result: fail(404, 'assessment_not_found') }
@@ -759,6 +1106,7 @@ export function applyOperation(
         asActorId(patient.actorId),
         message.now,
         message.idempotencyKey,
+        bcratDependencies,
       )
       if (!succeeded.ok) {
         return {
@@ -776,7 +1124,13 @@ export function applyOperation(
         source: 'patient_saved',
         updatedAt: message.now,
       }
-      const response = { assessment: saved.assessment, saved: savedSummary(saved) }
+      const summary = savedSummary(saved, state)
+      const response = {
+        assessment: projectPatientAssessment(saved.assessment),
+        saved: summary,
+        submittedCaseRevision: summary.submittedCaseRevision,
+        submittedReportRevision: summary.submittedReportRevision,
+      }
       const next = remember(
         { ...state, assessments: { ...state.assessments, [saved.assessmentId]: saved } },
         message.idempotencyKey,
@@ -865,6 +1219,8 @@ export function applyOperation(
         fhs7Outcome: summary.fhs7Outcome,
         fhs7Indeterminate: summary.fhs7Indeterminate,
         bcratState: summary.bcratState,
+        bcratStatus: summary.bcratStatus,
+        bcratReasonCodes: [...summary.bcratReasonCodes],
         bcratProbability: null,
         bcratDistribution: null,
         factCodes: summary.factCodes,
@@ -880,6 +1236,7 @@ export function applyOperation(
             message.now,
             'patientSubmitted',
             `audit.patientSubmitted:${saved.assessmentId}:${saved.revision}`,
+            1,
           ),
         ],
         summarySource: 'patient_submission',
@@ -901,6 +1258,8 @@ export function applyOperation(
         caseRevision: record.revision,
         assessmentId: saved.assessmentId,
         assessmentRevision: saved.revision,
+        submittedCaseRevision: record.revision,
+        submittedReportRevision: snapshot.revision,
         reportId: message.reportId,
         idempotencyKey: message.idempotencyKey,
       }
@@ -943,7 +1302,17 @@ export function applyOperation(
         return { state, result: fail(404, 'case_not_found') }
       }
       if (message.expectedCaseRevision !== record.revision) {
-        return { state, result: fail(409, 'revision_conflict', { currentRevision: record.revision }) }
+        const savedForConflict = ownAssessment(state, patient.actorId, link.assessmentId)
+        return {
+          state,
+          result: fail(409, 'revision_conflict', {
+            currentRevision: record.revision,
+            currentCaseRevision: record.revision,
+            ...(savedForConflict === undefined
+              ? {}
+              : { currentAssessmentRevision: savedForConflict.revision }),
+          }),
+        }
       }
       const saved = ownAssessment(state, patient.actorId, link.assessmentId)
       if (saved === undefined) return { state, result: fail(404, 'assessment_not_found') }
@@ -963,27 +1332,36 @@ export function applyOperation(
       const updated: CaseRecord = {
         ...record,
         revision,
+        // A patient answer closes an awaiting-information pause or a prior
+        // review and makes the newly shared evidence pending a fresh decision.
+        status:
+          record.status === 'awaiting_info' || record.status === 'reviewed'
+            ? record.assigneeId === null
+              ? 'new'
+              : 'claimed'
+            : record.status,
+        reviewPending: true,
         updatedAt: message.now,
         fhs7Version: summary.fhs7Version,
         fhs7Outcome: summary.fhs7Outcome,
         fhs7Indeterminate: summary.fhs7Indeterminate,
         bcratState: summary.bcratState,
+        bcratStatus: summary.bcratStatus,
+        bcratReasonCodes: [...summary.bcratReasonCodes],
         factCodes: summary.factCodes,
         pedigreeCodes: summary.pedigreeCodes,
         sourceIds: summary.sourceIds,
         proposalCodes: summary.proposalCodes,
         audit: [
           ...record.audit,
-          {
-            ...patientAudit(
-              record.id,
-              patient.actorId,
-              message.now,
-              'patientRevisionShared',
-              `audit.patientRevisionShared:${saved.revision}`,
-            ),
+          patientAudit(
+            record.id,
+            patient.actorId,
+            message.now,
+            'patientRevisionShared',
+            `audit.patientRevisionShared:${saved.revision}`,
             revision,
-          },
+          ),
         ],
         patientLink: {
           ...link,
@@ -996,6 +1374,8 @@ export function applyOperation(
               fhs7Outcome: record.fhs7Outcome,
               fhs7Version: record.fhs7Version,
               bcratState: record.bcratState,
+              bcratStatus: record.bcratStatus ?? 'unmapped',
+              bcratReasonCodes: [...(record.bcratReasonCodes ?? [])],
               reportId: link.currentReportId,
               recordedAt: record.updatedAt,
               evidence: { state: 'unavailable', reasonCode: 'snapshot.unrecoverable' },
@@ -1012,6 +1392,8 @@ export function applyOperation(
         kind: 'revision_shared',
         summaryCode: 'inbox.revisionShared',
         detailCode: `inbox.revisionShared.detail:${saved.revision}`,
+        detailText: undefined,
+        targetCodes: undefined,
         assessmentRevision: saved.revision,
         createdAt: message.now,
         read: false,
@@ -1021,6 +1403,8 @@ export function applyOperation(
         caseRevision: revision,
         assessmentId: saved.assessmentId,
         assessmentRevision: saved.revision,
+        submittedCaseRevision: revision,
+        submittedReportRevision: snapshot.revision,
         reportId: message.reportId,
         idempotencyKey: message.idempotencyKey,
       }
@@ -1074,28 +1458,50 @@ export function applyOperation(
           actor: actorSummary(actor),
           cases: cases.map(caseSummary),
           metrics: computeMetrics(cases, message.now),
+          forwardCandidates: forwardCandidates(state, cases, actor.actorId),
         }),
       }
     }
     case 'detail': {
       const record = visibleCase(state, actor?.actorId ?? '', message.caseId)
       if (record === undefined) return { state, result: fail(404, 'case_not_found') }
+      const snapshot =
+        record.patientLink === undefined
+          ? undefined
+          : selectSnapshot(record.patientLink.snapshots, message.revision, message.reportId)
+      if (
+        (message.revision !== undefined || message.reportId !== undefined) &&
+        snapshot === undefined
+      ) {
+        return { state, result: fail(410, 'revision_unavailable') }
+      }
       return {
         state,
         result: ok({
           ...record,
+          reviewPending: record.reviewPending === true,
           submittedRevisions: (record.patientLink?.snapshots ?? []).map((entry) => ({
             revision: entry.revision,
             reportId: entry.reportId,
             recordedAt: entry.recordedAt,
             availability: entry.evidence.state,
           })),
+          evidenceSummary: detailEvidence(record, snapshot),
+          clarificationChoices: clarificationChoicesFor(snapshot),
+          forwardCandidates:
+            actor === undefined ? {} : forwardCandidates(state, [record], actor.actorId),
         }),
       }
     }
     case 'export': {
       const record = visibleCase(state, actor?.actorId ?? '', message.caseId)
       if (record === undefined) return { state, result: fail(404, 'case_not_found') }
+      if (message.expectedCaseRevision !== undefined && message.expectedCaseRevision !== record.revision) {
+        return {
+          state,
+          result: fail(409, 'revision_conflict', { currentRevision: record.revision }),
+        }
+      }
       const link = record.patientLink
       const revisions = (link?.snapshots ?? []).map((entry) => ({
         revision: entry.revision,
@@ -1136,6 +1542,8 @@ export function applyOperation(
             generatedAt: message.now,
             fhs7Version: record.fhs7Version,
             bcratState: record.bcratState,
+            bcratStatus: record.bcratStatus ?? 'unmapped',
+            bcratReasonCodes: [...(record.bcratReasonCodes ?? [])],
             probabilityAvailable: false,
           },
           revisions,

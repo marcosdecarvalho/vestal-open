@@ -35,6 +35,8 @@ const STORAGE_KEY = 'vestal.pedigree-studio.v1.asm_wp04_three_gen'
 export type RelationDraftKind = 'parent' | 'child' | 'partner'
 
 export interface StudioDraft {
+  /** Free-text family story from the guided narrative canvas. */
+  readonly narrativeText: string
   readonly personName: string
   readonly personSex: SexAssignedAtBirth
   readonly personVital: VitalStatus
@@ -52,6 +54,7 @@ export interface StudioDraft {
 }
 
 export const INITIAL_DRAFT: StudioDraft = {
+  narrativeText: '',
   personName: '',
   personSex: 'unknown',
   personVital: 'alive',
@@ -110,10 +113,10 @@ function isPersistedAssessmentId(value: unknown): boolean {
   return typeof value === 'string' && /^asm_[A-Za-z0-9_-]+$/.test(value)
 }
 
-function readSaved(): SavedStudio | undefined {
+function readSaved(storageKey: string): SavedStudio | undefined {
   if (typeof window === 'undefined') return undefined
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(storageKey)
     if (raw === null) return undefined
     const parsed: unknown = JSON.parse(raw)
     if (parsed === null || typeof parsed !== 'object') return undefined
@@ -144,12 +147,23 @@ function readSaved(): SavedStudio | undefined {
   }
 }
 
-export function useStudioState() {
+export interface StudioStateOptions {
+  /** Isolate browser drafts when a different patient flow shares this hook. */
+  readonly storageKey?: string
+  /** Assessment used when no browser draft exists; defaults to the prepared case. */
+  readonly seedAssessment?: Assessment
+}
+
+export function useStudioState(options: StudioStateOptions = {}) {
   const fixture = useRef(buildThreeGenerationFixture()).current
-  const [assessment, setAssessment] = useState<Assessment>(fixture.assessment)
+  const storageKey = options.storageKey ?? STORAGE_KEY
+  const seed = options.seedAssessment ?? fixture.assessment
+  const [assessment, setAssessment] = useState<Assessment>(seed)
   const assessmentRef = useRef(assessment)
   const commandsRef = useRef<readonly AssessmentCommand[]>([])
-  const [selectedId, setSelectedId] = useState<PersonId | undefined>(fixture.ids.proband)
+  const [selectedId, setSelectedId] = useState<PersonId | undefined>(
+    Object.values(seed.persons).find((person) => person.isProband)?.id,
+  )
   const [draft, setDraftState] = useState<StudioDraft>(INITIAL_DRAFT)
   const [adapterMode, setAdapterMode] = useState<ProposalAdapterMode>('success')
   const [proposalApplied, setProposalApplied] = useState(false)
@@ -157,11 +171,11 @@ export function useStudioState() {
     kind: 'info',
     key: 'studio.feedback.ready',
   })
-  const hydrated = useRef(false)
+  const [hydrated, setHydrated] = useState(false)
   const counter = useRef(0)
 
   useEffect(() => {
-    const saved = readSaved()
+    const saved = readSaved(storageKey)
     if (saved !== undefined) {
       assessmentRef.current = saved.assessment
       commandsRef.current = saved.commands ?? []
@@ -171,11 +185,11 @@ export function useStudioState() {
       setAdapterMode(saved.adapterMode)
       setProposalApplied(saved.proposalApplied)
     }
-    hydrated.current = true
-  }, [])
+    setHydrated(true)
+  }, [storageKey])
 
   useEffect(() => {
-    if (!hydrated.current || typeof window === 'undefined') return
+    if (!hydrated || typeof window === 'undefined') return
     const saved: SavedStudio = {
       version: 1,
       assessment,
@@ -186,11 +200,11 @@ export function useStudioState() {
       proposalApplied,
     }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
+      window.localStorage.setItem(storageKey, JSON.stringify(saved))
     } catch {
       // The demo remains usable when storage is blocked or full.
     }
-  }, [assessment, selectedId, draft, adapterMode, proposalApplied])
+  }, [assessment, selectedId, draft, adapterMode, proposalApplied, hydrated])
 
   const updateDraft = useCallback((changes: Partial<StudioDraft>): void => {
     setDraftState((current) => ({ ...current, ...changes }))
@@ -294,20 +308,20 @@ export function useStudioState() {
   const reset = useCallback((): void => {
     if (typeof window !== 'undefined') {
       try {
-        window.localStorage.removeItem(STORAGE_KEY)
+        window.localStorage.removeItem(storageKey)
       } catch {
         // Ignore blocked storage; in-memory state is still reset.
       }
     }
-    assessmentRef.current = fixture.assessment
+    assessmentRef.current = seed
     commandsRef.current = []
-    setAssessment(fixture.assessment)
-    setSelectedId(fixture.ids.proband)
+    setAssessment(seed)
+    setSelectedId(Object.values(seed.persons).find((person) => person.isProband)?.id)
     setDraftState(INITIAL_DRAFT)
     setAdapterMode('success')
     setProposalApplied(false)
     setFeedback({ kind: 'info', key: 'studio.feedback.ready' })
-  }, [fixture])
+  }, [fixture, seed, storageKey])
 
   return {
     fixture,

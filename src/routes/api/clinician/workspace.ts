@@ -17,7 +17,15 @@ export const Route = createFileRoute('/api/clinician/workspace')({
         const params = new URL(request.url).searchParams
         const filters: WorkspaceFilters = {
           search: params.get('search')?.slice(0, 80) ?? undefined,
-          status: oneOf(params.get('status'), ['new', 'claimed', 'in_review', 'forwarded', 'all'] as const),
+          status: oneOf(params.get('status'), [
+            'new',
+            'claimed',
+            'awaiting_info',
+            'in_review',
+            'reviewed',
+            'forwarded',
+            'all',
+          ] as const),
           jurisdiction: oneOf(params.get('jurisdiction'), ['BR', 'US', 'all'] as const),
           fhs7: oneOf(params.get('fhs7'), ['positive', 'indeterminate', 'negative', 'all'] as const),
           bcrat: oneOf(params.get('bcrat'), [

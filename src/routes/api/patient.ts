@@ -57,7 +57,7 @@ async function readBody(request: Request): Promise<Record<string, unknown> | und
 async function currentPatient(request: Request): Promise<string | undefined> {
   const key = env.VESTAL_SESSION_KEY
   if (key === undefined) return undefined
-  const claims = await readSessionClaims(request, key)
+  const claims = await readSessionClaims(request, key, true)
   if (claims === undefined || claims.role !== 'patient' || !isPatientActorId(claims.actorId)) {
     return undefined
   }
@@ -270,7 +270,7 @@ export const Route = createFileRoute('/api/patient')({
           })
           if (result.status !== 200) return jsonResponse(result)
           return Response.json(result.body, {
-            headers: { ...noStore, 'Set-Cookie': clearSessionCookie() },
+            headers: { ...noStore, 'Set-Cookie': clearSessionCookie(true) },
           })
         }
         return badRequest('unknown_operation')

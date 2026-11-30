@@ -1,3 +1,4 @@
+import { juryScope } from './jury-scope'
 /** Server-only client for the singleton Durable Object case adapter. */
 
 import type { OperationResult } from './types'
@@ -11,7 +12,8 @@ export async function callCaseStore(
   env: CaseStoreEnv,
   message: StoreMessage,
 ): Promise<OperationResult> {
-  const id = env.CASE_STORE.idFromName('vestal-cases')
+  const visitor = juryScope()
+  const id = env.CASE_STORE.idFromName(visitor === undefined ? 'vestal-cases' : `jury:${visitor}`)
   const stub = env.CASE_STORE.get(id)
   const response = await stub.fetch(
     new Request('http://case-store/', {

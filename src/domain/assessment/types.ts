@@ -102,9 +102,48 @@ export const FACT_CONCEPTS = {
   REPRODUCTIVE_ATYPIA: 'reproductive.atypia',
   MODEL_POPULATION_CATEGORY: 'model.populationCategory',
   MODEL_US_ORIGIN: 'model.usOrigin',
+  /** Explicit U.S. reference subgroup for BCRAT-family models; never inferred. */
+  MODEL_US_REFERENCE_SUBGROUP: 'model.usReferenceSubgroup',
+  /** Exact age at assessment; an age interval or birth year alone is not enough. */
+  ASSESSMENT_EXACT_AGE_YEARS: 'assessment.exactAgeYears',
+  /** BCRAT exclusion contexts. Unknown is never a negative answer. */
+  HISTORY_DCIS_OR_LCIS: 'history.dcisOrLcis',
+  HISTORY_BRCA1_OR_BRCA2_VARIANT: 'history.brca1OrBrca2Variant',
+  HISTORY_RARE_BREAST_CANCER_SYNDROME: 'history.rareBreastCancerSyndrome',
+  /** Confirms mother/sister/daughter coverage, so absence cannot be read as zero. */
+  BCRAT_FAMILY_COVERAGE_COMPLETE: 'bcrat.familyCoverageComplete',
+  /** Optional direct count, compared against confirmed pedigree evidence. */
+  BCRAT_FIRST_DEGREE_BREAST_CANCER_COUNT: 'bcrat.firstDegreeBreastCancerCount',
 } as const
 
 export type FactConcept = (typeof FACT_CONCEPTS)[keyof typeof FACT_CONCEPTS]
+
+/**
+ * Facts whose confirmed or disputed state can change a mapped BCRAT input.
+ * Confirmed-input identity uses this set so locale and unrelated edits never
+ * stale a BCRAT result, while a material mapped-fact change always does.
+ */
+export const BCRAT_IDENTITY_CONCEPTS: readonly FactConcept[] = [
+  FACT_CONCEPTS.MODEL_POPULATION_CATEGORY,
+  FACT_CONCEPTS.MODEL_US_ORIGIN,
+  FACT_CONCEPTS.MODEL_US_REFERENCE_SUBGROUP,
+  FACT_CONCEPTS.ASSESSMENT_EXACT_AGE_YEARS,
+  FACT_CONCEPTS.HISTORY_PRIOR_BREAST_CANCER,
+  FACT_CONCEPTS.HISTORY_DCIS_OR_LCIS,
+  FACT_CONCEPTS.HISTORY_CHEST_IRRADIATION,
+  FACT_CONCEPTS.HISTORY_BRCA1_OR_BRCA2_VARIANT,
+  FACT_CONCEPTS.HISTORY_RARE_BREAST_CANCER_SYNDROME,
+  FACT_CONCEPTS.REPRODUCTIVE_MENARCHE_AGE,
+  FACT_CONCEPTS.REPRODUCTIVE_FIRST_LIVE_BIRTH_AGE,
+  FACT_CONCEPTS.REPRODUCTIVE_NULLIPARITY,
+  FACT_CONCEPTS.REPRODUCTIVE_BIOPSY_COUNT,
+  FACT_CONCEPTS.REPRODUCTIVE_ATYPIA,
+  FACT_CONCEPTS.BCRAT_FAMILY_COVERAGE_COMPLETE,
+  FACT_CONCEPTS.BCRAT_FIRST_DEGREE_BREAST_CANCER_COUNT,
+  FACT_CONCEPTS.PERSON_SEX_ASSIGNED_AT_BIRTH,
+  FACT_CONCEPTS.RELATIONSHIP_BIOLOGICAL_PARENT,
+  FACT_CONCEPTS.CANCER_SITE,
+]
 
 export type SourceKind =
   | 'manual'

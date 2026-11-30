@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ClinicianRouteImport } from './routes/clinician'
 import { Route as ExperienceRouteImport } from './routes/experience'
+import { Route as ApiFamilyAssistRouteImport } from './routes/api/family-assist'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiPatientRouteImport } from './routes/api/patient'
 import { Route as ApiProvisionRouteImport } from './routes/api/provision'
@@ -37,6 +38,11 @@ const ClinicianRoute = ClinicianRouteImport.update({
 const ExperienceRoute = ExperienceRouteImport.update({
   id: '/experience',
   path: '/experience',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFamilyAssistRoute = ApiFamilyAssistRouteImport.update({
+  id: '/api/family-assist',
+  path: '/api/family-assist',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/clinician': typeof ClinicianRoute
   '/experience': typeof ExperienceRoute
+  '/api/family-assist': typeof ApiFamilyAssistRoute
   '/api/health': typeof ApiHealthRoute
   '/api/patient': typeof ApiPatientRoute
   '/api/provision': typeof ApiProvisionRoute
@@ -115,6 +122,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/clinician': typeof ClinicianRoute
   '/experience': typeof ExperienceRoute
+  '/api/family-assist': typeof ApiFamilyAssistRoute
   '/api/health': typeof ApiHealthRoute
   '/api/patient': typeof ApiPatientRoute
   '/api/provision': typeof ApiProvisionRoute
@@ -132,6 +140,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/clinician': typeof ClinicianRoute
   '/experience': typeof ExperienceRoute
+  '/api/family-assist': typeof ApiFamilyAssistRoute
   '/api/health': typeof ApiHealthRoute
   '/api/patient': typeof ApiPatientRoute
   '/api/provision': typeof ApiProvisionRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinician'
     | '/experience'
+    | '/api/family-assist'
     | '/api/health'
     | '/api/patient'
     | '/api/provision'
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinician'
     | '/experience'
+    | '/api/family-assist'
     | '/api/health'
     | '/api/patient'
     | '/api/provision'
@@ -182,6 +193,7 @@ export interface FileRouteTypes {
     | '/'
     | '/clinician'
     | '/experience'
+    | '/api/family-assist'
     | '/api/health'
     | '/api/patient'
     | '/api/provision'
@@ -199,6 +211,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ClinicianRoute: typeof ClinicianRoute
   ExperienceRoute: typeof ExperienceRoute
+  ApiFamilyAssistRoute: typeof ApiFamilyAssistRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiPatientRoute: typeof ApiPatientRoute
   ApiProvisionRoute: typeof ApiProvisionRoute
@@ -233,6 +246,13 @@ declare module '@tanstack/react-router' {
       path: '/experience'
       fullPath: '/experience'
       preLoaderRoute: typeof ExperienceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/family-assist': {
+      id: '/api/family-assist'
+      path: '/api/family-assist'
+      fullPath: '/api/family-assist'
+      preLoaderRoute: typeof ApiFamilyAssistRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/health': {
@@ -319,6 +339,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ClinicianRoute: ClinicianRoute,
   ExperienceRoute: ExperienceRoute,
+  ApiFamilyAssistRoute: ApiFamilyAssistRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiPatientRoute: ApiPatientRoute,
   ApiProvisionRoute: ApiProvisionRoute,

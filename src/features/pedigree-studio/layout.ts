@@ -67,14 +67,24 @@ export interface PedigreeDescentLayout {
   readonly path: string
 }
 
+/** Bounds of the actually rendered marks, excluding the fixed layout padding. */
+export interface PedigreeBounds {
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
+}
+
 export interface PedigreeLayout {
   readonly nodes: readonly PedigreeNodeLayout[]
   readonly edges: readonly PedigreeEdgeLayout[]
   readonly unions: readonly PedigreeUnionLayout[]
   readonly descents: readonly PedigreeDescentLayout[]
   readonly generations: readonly number[]
+  /** Fixed drawing canvas, retained for the advanced studio's view behavior. */
   readonly width: number
   readonly height: number
+  readonly bounds: PedigreeBounds
 }
 
 export const NODE_HALF_HEIGHT = 23
@@ -263,6 +273,9 @@ export function layoutPedigree(assessment: Assessment): PedigreeLayout {
   }
 
   for (const relationship of Object.values(assessment.relationships).slice().sort(compareById)) {
+    // A rejected link stays in the record for provenance, but must not be drawn
+    // as an uncertain edge. Genuinely ambiguous links remain visible below.
+    if (relationship.status === 'rejected') continue
     const from = coordinates.get(relationship.fromPersonId)
     const to = coordinates.get(relationship.toPersonId)
     if (from === undefined || to === undefined) continue
@@ -311,6 +324,37 @@ export function layoutPedigree(assessment: Assessment): PedigreeLayout {
     ...nodes.map((node) => node.x + Math.max(labelWidth(node.person) / 2, 24) + 24),
     ...allX.map((x) => x + 120),
   )
+
+  // Generation captions sit at the content edge in the patient tree, and names
+  // extend below the symbol. The SVG uses a 12.5px label font, so a tight
+  // per-character estimate keeps the fitted frame on drawn marks, not on the
+  // wider spacing reservation used by the advanced studio canvas.
+  const boundHalfWidth = (node: PedigreeNodeLayout): number =>
+    Math.max(24, (node.person.displayName?.length ?? node.person.id.length) * 3 + 6)
+  const xs = [
+    ...nodes.flatMap((node) => [node.x - boundHalfWidth(node), node.x + boundHalfWidth(node)]),
+    ...edges.flatMap((edge) => [edge.labelX - 12, edge.labelX + 12]),
+    ...unions.flatMap((union) => [union.x1, union.x2]),
+  ]
+  const ys = [
+    ...generationNumbers.map((generation) => {
+      const sample = nodes.find((node) => node.generation === generation)
+      return sample === undefined ? 26 : sample.y - NODE_HALF_HEIGHT - 22
+    }),
+    ...nodes.flatMap((node) => [
+      node.y - NODE_HALF_HEIGHT,
+      node.y + NODE_HALF_HEIGHT + 42,
+    ]),
+    ...edges.flatMap((edge) => [edge.labelY - 12, edge.labelY + 12]),
+    ...unions.map((union) => union.y),
+  ]
+  const bounds: PedigreeBounds = {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  }
+
   return {
     nodes,
     edges,
@@ -319,5 +363,6 @@ export function layoutPedigree(assessment: Assessment): PedigreeLayout {
     generations: generationNumbers,
     width: Math.max(760, rightEdge),
     height: Math.max(420, ...allY.map((y) => y + 120)),
+    bounds,
   }
 }

@@ -42,6 +42,20 @@ export function isExactSubmittedSnapshot(
   )
 }
 
+export interface ShareCaseState {
+  readonly caseId: string
+  readonly caseRevision: number
+  readonly submittedRevision: number
+}
+
+/** A later share is explicit and only allowed for the same saved case. */
+export function canShareRevision(
+  caseState: ShareCaseState | undefined,
+  savedRevision: number | undefined,
+): boolean {
+  return caseState !== undefined && savedRevision !== undefined && savedRevision > caseState.submittedRevision
+}
+
 /** Explicit action or restored selection wins over the latest submitted revision. */
 export function requestedSubmittedRevision(
   explicit: number | undefined,

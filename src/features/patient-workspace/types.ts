@@ -100,10 +100,26 @@ export interface PatientReportSnapshot {
     readonly reviewRequired: boolean
     readonly ageBand: { readonly min: number; readonly max: number; readonly intervalYears: number } | undefined
   }
+  /**
+   * ADR-008: probabilities are structurally absent from every report wire
+   * payload. Only mapping status, freshness and provenance are exposed; the
+   * authoritative full-precision result stays in the server-side derived run.
+   */
   readonly bcrat: {
     readonly available: false
-    readonly reasonCode: 'bcrat.unavailable'
+    readonly state: ReportInstrumentState
+    readonly status: string
+    readonly reasonCodes: readonly string[]
     readonly stateCode: 'report.bcratUnavailable'
+    readonly instrument: string | undefined
+    readonly version: string | undefined
+    readonly inputIdentity: string | undefined
+    readonly runId: string | undefined
+    readonly createdAt: string | undefined
+    readonly referenceGroup: number | undefined
+    readonly modelVersion: string | undefined
+    readonly parameterVersion: string | undefined
+    readonly referenceVersion: string | undefined
   }
   readonly runs: readonly {
     readonly instrument: string
@@ -140,12 +156,23 @@ export interface PatientLoad {
   readonly saved: SavedAssessmentSummary | null
 }
 
+export interface PatientEvidenceReference {
+  readonly code: string
+  readonly labelCode: string
+  readonly sourceText: string
+  readonly subjectId: string | undefined
+}
+
 export interface PatientInboxEntry {
   readonly id: string
   readonly caseId: string
   readonly kind: 'contact' | 'clarification' | 'revision_shared'
   readonly summaryCode: string
   readonly detailCode: string | undefined
+  /** Verbatim synthetic question or contact message when delivered. */
+  readonly detailText: string | undefined
+  readonly targetCodes: readonly string[] | undefined
+  readonly evidence: readonly PatientEvidenceReference[] | undefined
   readonly assessmentRevision: number | undefined
   readonly createdAt: string
   readonly read: boolean
@@ -157,6 +184,9 @@ export interface SubmitResult {
   readonly caseRevision: number
   readonly assessmentId: string
   readonly assessmentRevision: number
+  /** Current linked case revision and latest frozen report revision at success. */
+  readonly submittedCaseRevision: number
+  readonly submittedReportRevision: number
   readonly reportId: string | undefined
   readonly idempotencyKey: string
 }

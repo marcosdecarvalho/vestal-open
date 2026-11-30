@@ -14,6 +14,8 @@ interface Props {
   readonly selectedId?: string
   readonly onSelect: (id: Person['id']) => void
   readonly t: (key: StudioMessageKey) => string
+  /** Keep the whole chart visible until the reader chooses a manual view. */
+  readonly autoFit?: boolean
 }
 
 export type ChartView = { readonly scale: number; readonly x: number; readonly y: number }
@@ -29,6 +31,76 @@ const MAX_SCALE = 4
 
 export const chartFit = (layout: ChartLayout, viewport: ChartViewport): number =>
   Math.max(0.1, Math.min(viewport.width / layout.width, viewport.height / layout.height))
+
+/** Extra room around the drawn marks so they never touch the SVG edge. */
+const CONTENT_PADDING = 8
+
+/** Pixels per SVG unit when only the rendered family content is framed. */
+export const contentFit = (layout: ChartLayout, viewport: ChartViewport): number => {
+  const width = layout.bounds.maxX - layout.bounds.minX + CONTENT_PADDING * 2
+  const height = layout.bounds.maxY - layout.bounds.minY + CONTENT_PADDING * 2
+  return Math.max(0.1, Math.min(viewport.width / width, viewport.height / height))
+}
+
+/** Center the rendered content in the viewport instead of the padded canvas. */
+export const contentFitView = (layout: ChartLayout, viewport: ChartViewport): ChartView => {
+  const fit = chartFit(layout, viewport)
+  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, contentFit(layout, viewport) / fit))
+  const centerX = (layout.bounds.minX + layout.bounds.maxX) / 2
+  const centerY = (layout.bounds.minY + layout.bounds.maxY) / 2
+  return {
+    scale,
+    x: scale * (layout.width / 2 - centerX),
+    y: scale * (layout.height / 2 - centerY),
+  }
+}
+
+/** Like containView, but measured against visible marks for the patient tree. */
+export const containContentView = (
+  layout: ChartLayout,
+  viewport: ChartViewport,
+  next: ChartView,
+): ChartView => {
+  const fit = chartFit(layout, viewport)
+  const slack = 28 / fit
+  const centerX = (layout.bounds.minX + layout.bounds.maxX) / 2
+  const centerY = (layout.bounds.minY + layout.bounds.maxY) / 2
+  const targetX = next.scale * (layout.width / 2 - centerX)
+  const targetY = next.scale * (layout.height / 2 - centerY)
+  const radiusX = Math.max(
+    0,
+    viewport.width / (2 * fit) - (next.scale * (layout.bounds.maxX - layout.bounds.minX)) / 2 - slack,
+  )
+  const radiusY = Math.max(
+    0,
+    viewport.height / (2 * fit) - (next.scale * (layout.bounds.maxY - layout.bounds.minY)) / 2 - slack,
+  )
+  return {
+    scale: next.scale,
+    x: Math.min(targetX + radiusX, Math.max(targetX - radiusX, next.x)),
+    y: Math.min(targetY + radiusY, Math.max(targetY - radiusY, next.y)),
+  }
+}
+
+/** Focus a person at a readable scale when the patient tree drives the view. */
+export const contentFocusView = (
+  layout: ChartLayout,
+  viewport: ChartViewport,
+  focusId?: string,
+): ChartView => {
+  const fit = chartFit(layout, viewport)
+  const target =
+    layout.nodes.find((node) => node.person.id === focusId) ??
+    layout.nodes.find((node) => node.person.isProband) ??
+    layout.nodes[0]
+  if (target === undefined) return contentFitView(layout, viewport)
+  const scale = Math.min(MAX_SCALE, Math.max(contentFit(layout, viewport) / fit, 1 / fit))
+  return containContentView(layout, viewport, {
+    scale,
+    x: scale * (layout.width / 2 - target.x),
+    y: scale * (layout.height / 2 - target.y),
+  })
+}
 
 /** Keep at least part of the chart visible at every width and zoom level. */
 export const containView = (
@@ -94,13 +166,14 @@ function shapeOf(node: PedigreeNodeLayout) {
   return <polygon {...common} points="0,-19 19,0 0,19 -19,0" />
 }
 
-export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: Props) {
+export function PedigreeChart({ assessment, locale, selectedId, onSelect, t, autoFit = false }: Props) {
   const layout = useMemo(() => layoutPedigree(assessment), [assessment])
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const [viewport, setViewport] = useState({ width: 800, height: 430 })
   const [view, setView] = useState<ChartView>(INITIAL_VIEW)
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null)
   const autoFocusedRef = useRef<string | undefined>(undefined)
+  const manualViewRef = useRef(false)
 
   useEffect(() => {
     const node = viewportRef.current
@@ -121,7 +194,14 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
    * Narrow screens start on a readable, focused view. Selecting someone in the
    * synchronized list moves the chart focus without trapping page scroll.
    */
+  const contain = (next: ChartView): ChartView =>
+    autoFit ? containContentView(layout, viewport, next) : containView(layout, viewport, next)
+
   useEffect(() => {
+    if (autoFit) {
+      if (!manualViewRef.current) setView(contentFitView(layout, viewport))
+      return
+    }
     if (viewport.width >= 560) {
       autoFocusedRef.current = undefined
       return
@@ -131,13 +211,17 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
     if (autoFocusedRef.current === key) return
     autoFocusedRef.current = key
     setView(focusView(layout, viewport, selectedId))
-  }, [layout, selectedId, viewport])
+  }, [autoFit, layout, selectedId, viewport])
 
-  const focusSelected = (): void => setView(focusView(layout, viewport, selectedId))
+  const focusSelected = (): void => {
+    manualViewRef.current = true
+    setView(autoFit ? contentFocusView(layout, viewport, selectedId) : focusView(layout, viewport, selectedId))
+  }
 
   const zoom = (factor: number): void => {
+    manualViewRef.current = true
     setView((current) =>
-      containView(layout, viewport, {
+      contain({
         ...current,
         scale: Math.min(
           MAX_SCALE,
@@ -172,7 +256,13 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
           <button type="button" onClick={focusSelected} aria-label={t('studio.graph.focus')}>
             {t('studio.graph.focus')}
           </button>
-          <button type="button" onClick={() => setView(INITIAL_VIEW)}>
+          <button
+            type="button"
+            onClick={() => {
+              manualViewRef.current = false
+              setView(autoFit ? contentFitView(layout, viewport) : INITIAL_VIEW)
+            }}
+          >
             {t('studio.graph.fit')}
           </button>
           <output className="visually-hidden" role="status">
@@ -189,6 +279,7 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
         tabIndex={0}
         onPointerDown={(event) => {
           if ((event.target as Element).closest('.pedigree-node') !== null) return
+          manualViewRef.current = true
           drag.current = { x: event.clientX, y: event.clientY, originX: view.x, originY: view.y }
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
@@ -198,7 +289,7 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
           const deltaX = (event.clientX - start.x) / fit
           const deltaY = (event.clientY - start.y) / fit
           setView((current) =>
-            containView(layout, viewport, { ...current, x: start.originX + deltaX, y: start.originY + deltaY }),
+            contain({ ...current, x: start.originX + deltaX, y: start.originY + deltaY }),
           )
         }}
         onPointerUp={() => {
@@ -223,7 +314,8 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
           const next = moves[event.key]
           if (next === undefined) return
           event.preventDefault()
-          setView(containView(layout, viewport, next))
+          manualViewRef.current = true
+          setView(contain(next))
         }}
       >
         <svg
@@ -240,7 +332,7 @@ export function PedigreeChart({ assessment, locale, selectedId, onSelect, t }: P
               <text
                 key={marker.generation}
                 className="pedigree-generation"
-                x={16}
+                x={autoFit ? layout.bounds.minX : 16}
                 y={marker.y}
                 aria-hidden="true"
               >

@@ -3,7 +3,13 @@
 import type { PatientReportSnapshot } from '../patient-workspace/types'
 
 export type ActorRole = 'owner' | 'physician'
-export type CaseStatus = 'new' | 'claimed' | 'in_review' | 'forwarded'
+export type CaseStatus =
+  | 'new'
+  | 'claimed'
+  | 'awaiting_info'
+  | 'in_review'
+  | 'reviewed'
+  | 'forwarded'
 export type Fhs7Outcome = 'positive' | 'indeterminate' | 'negative'
 export type BcratState = 'not_applicable' | 'eligible_unverified' | 'not_eligible'
 export type Jurisdiction = 'BR' | 'US'
@@ -30,6 +36,7 @@ export interface CaseSummary {
   readonly jurisdiction: Jurisdiction
   readonly status: CaseStatus
   readonly assigneeId: string | null
+  readonly reviewPending: boolean
   readonly updatedAt: string
   readonly revision: number
   readonly fhs7Outcome: Fhs7Outcome
@@ -47,29 +54,85 @@ export interface CaseDetail extends CaseSummary {
   readonly proposalCodes: readonly string[]
   readonly tasks: readonly {
     readonly id: string
+    readonly kind: 'follow_up'
     readonly titleCode: string
+    readonly note: string | undefined
+    readonly dueDate: string | undefined
     readonly createdAt: string
     readonly createdBy: string
     readonly done: boolean
   }[]
   readonly messages: readonly {
     readonly id: string
+    readonly kind: 'message' | 'contact' | 'clarification'
     readonly fromActorId: string
     readonly toActorId: string
     readonly body: string
+    readonly targetCodes: readonly string[] | undefined
+    readonly evidence: readonly ClarificationEvidenceRef[] | undefined
     readonly at: string
   }[]
   readonly audit: readonly {
     readonly id: string
     readonly caseId: string
     readonly actorId: string
-    readonly actorRole: ActorRole
+    readonly actorRole: ActorRole | 'patient'
     readonly at: string
     readonly revision: number
     readonly type: string
     readonly detailCode: string
+    readonly detailText?: string
+    readonly evidenceRevision?: number
+    readonly context?: string
   }[]
+  readonly reviewNote: string | undefined
+  readonly reviewEvidenceRevision: number | undefined
+  readonly forwardContext: string | undefined
   readonly submittedRevisions: readonly SubmittedRevisionRef[]
+  readonly evidenceSummary: DetailEvidenceSummary
+  readonly clarificationChoices: readonly ClarificationChoice[]
+  readonly forwardCandidates: Readonly<Record<string, readonly ForwardCandidate[]>>
+}
+
+export interface DetailEvidenceSummary {
+  /** Revision actually shown; undefined only for seed/legacy fallback. */
+  readonly revision: number | undefined
+  readonly latestRevision: number | undefined
+  readonly historical: boolean
+  readonly source: 'submitted' | 'case'
+  readonly reportId: string | undefined
+  readonly availability: 'available' | 'unavailable'
+  readonly factCodes: readonly string[]
+  readonly pedigreeCodes: readonly string[]
+  readonly sourceIds: readonly string[]
+  readonly proposalCodes: readonly string[]
+  readonly fhs7Outcome: string | undefined
+  readonly fhs7Items: readonly {
+    readonly id: string
+    readonly status: string
+    readonly rationaleCode: string
+  }[]
+  readonly guidanceJurisdiction: string
+  readonly guidancePath: string | undefined
+  readonly guidanceSourceIds: readonly string[]
+  readonly bcratAvailable: false
+  readonly bcratReasonCode: string
+}
+
+export interface ClarificationEvidenceRef {
+  readonly code: string
+  readonly labelCode: string
+  readonly sourceText: string
+  readonly subjectId: string | undefined
+}
+
+export interface ClarificationChoice extends ClarificationEvidenceRef {
+  readonly kind: 'unresolved' | 'fhs7'
+}
+
+export interface ForwardCandidate {
+  readonly actorId: string
+  readonly displayName: string
 }
 
 export interface SubmittedRevisionRef {
@@ -87,6 +150,7 @@ export interface CohortMetrics {
   readonly fhs7Counts: Readonly<Record<Fhs7Outcome, number>>
   readonly bcratCounts: Readonly<Record<BcratState, number>>
   readonly indeterminateCount: number
+  readonly openTaskCount: number
   readonly probabilityValues: readonly never[]
 }
 
@@ -94,14 +158,22 @@ export interface WorkspaceResponse {
   readonly actor: Actor
   readonly cases: readonly CaseSummary[]
   readonly metrics: CohortMetrics
+  readonly forwardCandidates: Readonly<Record<string, readonly ForwardCandidate[]>>
 }
 
 export interface InboxItem {
   readonly id: string
   readonly actorId: string
   readonly caseId: string
-  readonly kind: 'forwarded' | 'message' | 'task'
+  readonly kind: 'forwarded' | 'message' | 'task' | 'contact' | 'clarification' | 'revision_shared'
   readonly summaryCode: string
+  readonly detailCode: string | undefined
+  readonly detailText: string | undefined
+  readonly targetCodes: readonly string[] | undefined
+  readonly evidence: readonly ClarificationEvidenceRef[] | undefined
+  readonly context: string | undefined
+  readonly recipientActorId: string | undefined
+  readonly assessmentRevision: number | undefined
   readonly createdAt: string
   readonly read: boolean
 }
@@ -112,6 +184,8 @@ export interface MutationResult {
   readonly status: CaseStatus
   readonly assigneeId: string | null
   readonly type: MutationType
+  readonly inboxDelivered: boolean
+  readonly evidenceRevision: number | undefined
   readonly idempotencyKey: string
 }
 
@@ -167,7 +241,15 @@ export const EMPTY_FILTERS: WorkspaceFilters = {
   assignedOnly: false,
 }
 
-const STATUSES: readonly string[] = ['new', 'claimed', 'in_review', 'forwarded', 'all']
+const STATUSES: readonly string[] = [
+  'new',
+  'claimed',
+  'awaiting_info',
+  'in_review',
+  'reviewed',
+  'forwarded',
+  'all',
+]
 const JURISDICTIONS: readonly string[] = ['BR', 'US', 'all']
 const OUTCOMES: readonly string[] = ['positive', 'indeterminate', 'negative', 'all']
 const BCRAT_STATES: readonly string[] = [

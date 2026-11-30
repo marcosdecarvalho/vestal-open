@@ -38,6 +38,9 @@ import {
   guidanceInstrumentId,
 } from '../../domain/instruments'
 import { FIXTURE_ASSESSMENT_ID, FIXTURE_OWNER_ID } from '../../domain/assessment/fixture'
+import { BCRAT_INSTRUMENT } from '../../domain/instruments'
+import { evaluateBcrat, UNAVAILABLE_BCRAT_DEPENDENCIES } from './bcrat-service'
+import type { BcratServerDependencies } from './bcrat-service'
 import type { SavedAssessment } from '../cases/types'
 
 export interface ValidatedImport {
@@ -124,18 +127,21 @@ function plainPayload(value: object): Readonly<Record<string, unknown>> {
 }
 
 /**
- * Record authoritative FHS-7 and care-navigation results from the stored
- * aggregate. Client-computed runs are evidence of a browser preview, never an
- * authoritative clinical payload.
+ * Record authoritative FHS-7, care-navigation and BCRAT status/results from
+ * the stored aggregate. Client-computed runs are evidence of a browser
+ * preview, never an authoritative clinical payload. BCRAT parameters are
+ * supplied only through the host dependency, never from the assessment.
  */
 export function recordServerDerivedRuns(
   assessment: Assessment,
   patientId: ActorId,
   now: string,
   eventPrefix: string,
+  dependencies: BcratServerDependencies = UNAVAILABLE_BCRAT_DEPENDENCIES,
 ): Assessment {
   const fhs7 = evaluateFhs7(assessment)
   const guidance = evaluateGuidance({ assessment, fhs7 })
+  const bcrat = evaluateBcrat(assessment, dependencies)
   const instruments: readonly { readonly instrument: string; readonly version: string; readonly payload: Readonly<Record<string, unknown>> }[] = [
     { instrument: FHS7_INSTRUMENT, version: FHS7_VERSION, payload: plainPayload(fhs7) },
     {
@@ -143,6 +149,7 @@ export function recordServerDerivedRuns(
       version: GUIDANCE_CATALOG_VERSION,
       payload: plainPayload(guidance),
     },
+    { instrument: BCRAT_INSTRUMENT, version: bcrat.mappingVersion, payload: plainPayload(bcrat) },
   ]
   let current = assessment
   instruments.forEach((spec, index) => {
@@ -155,7 +162,9 @@ export function recordServerDerivedRuns(
         assessmentId: current.id,
         expectedInputIdentity: identity,
         run: {
-          id: asDerivedRunId(`${eventPrefix}_${index === 0 ? 'fhs7' : 'guidance'}`),
+          id: asDerivedRunId(
+            `${eventPrefix}_${index === 0 ? 'fhs7' : index === 1 ? 'guidance' : 'bcrat'}`,
+          ),
           assessmentId: current.id,
           instrument: spec.instrument,
           version: spec.version,
@@ -188,6 +197,7 @@ export function adoptAssessment(
   assessmentId: AssessmentId,
   now: string,
   eventId: string,
+  dependencies: BcratServerDependencies = UNAVAILABLE_BCRAT_DEPENDENCIES,
 ): Assessment {
   const revision = asRevision(imported.revision + 1)
   const adopted: Assessment = {
@@ -222,7 +232,7 @@ export function adoptAssessment(
   if (validateAssessment(adopted).length > 0) {
     throw new Error('adopted assessment failed validation')
   }
-  return recordServerDerivedRuns(adopted, patientId, now, `derive_${eventId}`)
+  return recordServerDerivedRuns(adopted, patientId, now, `derive_${eventId}`, dependencies)
 }
 
 /** Only the documented synthetic guest fixture may be adopted as a draft. */
@@ -477,6 +487,7 @@ export function replaySuccessorCommands(
   patientId: ActorId,
   now: string,
   eventId: string,
+  dependencies: BcratServerDependencies = UNAVAILABLE_BCRAT_DEPENDENCIES,
 ): SuccessorReplay {
   if (!Array.isArray(payload) || payload.length === 0) {
     return { ok: false, status: 422, code: 'invalid_command', currentRevision: current.revision }
@@ -528,7 +539,7 @@ export function replaySuccessorCommands(
     working = outcome.assessment
   }
   try {
-    working = recordServerDerivedRuns(working, patientId, now, `derive_${eventId}`)
+    working = recordServerDerivedRuns(working, patientId, now, `derive_${eventId}`, dependencies)
   } catch {
     return { ok: false, status: 422, code: 'invalid_command', currentRevision: working.revision }
   }

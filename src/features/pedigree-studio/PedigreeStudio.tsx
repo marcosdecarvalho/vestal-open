@@ -39,16 +39,39 @@ const asKey = (key: string): StudioMessageKey => key as StudioMessageKey
 
 const adapterModes: readonly ProposalAdapterMode[] = ['success', 'unavailable', 'invalid-output']
 
+export interface GuidedStudioOptions {
+  /** Suppress developer tooling, internal identifiers and duplicate headings. */
+  readonly guided?: boolean
+  /** Show the manual person/relationship/event editor. */
+  readonly editing?: boolean
+  /** Show source-linked confirmation and correction controls. */
+  readonly reviewing?: boolean
+}
+
 /** A shared studio instance lets patient persistence and the editor see one aggregate. */
-export function PedigreeStudio({ state }: { state?: StudioState } = {}) {
-  return state === undefined ? <StudioWithOwnState /> : <StudioView state={state} />
+export function PedigreeStudio({
+  state,
+  guided = false,
+  editing = true,
+  reviewing = true,
+}: { state?: StudioState } & GuidedStudioOptions = {}) {
+  return state === undefined ? (
+    <StudioWithOwnState guided={guided} editing={editing} reviewing={reviewing} />
+  ) : (
+    <StudioView state={state} guided={guided} editing={editing} reviewing={reviewing} />
+  )
 }
 
-function StudioWithOwnState() {
-  return <StudioView state={useStudioState()} />
+function StudioWithOwnState(options: GuidedStudioOptions) {
+  return <StudioView state={useStudioState()} {...options} />
 }
 
-function StudioView({ state }: { state: StudioState }) {
+function StudioView({
+  state,
+  guided = false,
+  editing = true,
+  reviewing = true,
+}: { state: StudioState } & GuidedStudioOptions) {
   const { locale } = useLocale()
   const t = studioT(locale)
   const {
@@ -69,10 +92,10 @@ function StudioView({ state }: { state: StudioState }) {
   } = state
   const [selectedRelationId, setSelectedRelationId] = useState<RelationshipId | undefined>()
   const [view, setView] = useState<'studio' | 'review'>('studio')
-  const [showDevTools, setShowDevTools] = useState(import.meta.env.DEV)
+  const [showDevTools, setShowDevTools] = useState(!guided && import.meta.env.DEV)
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has('dev')) setShowDevTools(true)
-  }, [])
+    if (!guided && new URLSearchParams(window.location.search).has('dev')) setShowDevTools(true)
+  }, [guided])
   const [busy, setBusy] = useState(false)
   const model = useMemo(() => buildReadModel(assessment), [assessment])
   const selected = selectedId === undefined ? undefined : assessment.persons[selectedId]
@@ -306,25 +329,27 @@ function StudioView({ state }: { state: StudioState }) {
 
   return (
     <div className="studio">
-      <header className="studio__header">
-        <div>
-          <p className="studio__eyebrow">{t('studio.eyebrow')}</p>
-          <h1>{t('studio.title')}</h1>
-          <p>{t('studio.subtitle')}</p>
-          <ul className="studio__badges">
-            <li>{t('studio.scope')}</li>
-            <li>{t('studio.aiDisabled')}</li>
-            <li>{t('studio.revision')}: {assessment.revision}</li>
-            <li>{t('studio.jurisdiction')}: {assessment.guidanceJurisdiction}</li>
-          </ul>
-        </div>
-        <div className="studio__header-actions">
-          <button type="button" onClick={() => setView('review')}>{t('studio.review')}</button>
-          <button type="button" onClick={() => window.print()}>{t('studio.print')}</button>
-          <button type="button" onClick={reset}>{t('studio.reset')}</button>
-        </div>
-      </header>
-      <p className="studio__print-note">{t('studio.printNote')}</p>
+      {guided ? null : (
+        <header className="studio__header">
+          <div>
+            <p className="studio__eyebrow">{t('studio.eyebrow')}</p>
+            <h1>{t('studio.title')}</h1>
+            <p>{t('studio.subtitle')}</p>
+            <ul className="studio__badges">
+              <li>{t('studio.scope')}</li>
+              <li>{t('studio.aiDisabled')}</li>
+              <li>{t('studio.revision')}: {assessment.revision}</li>
+              <li>{t('studio.jurisdiction')}: {assessment.guidanceJurisdiction}</li>
+            </ul>
+          </div>
+          <div className="studio__header-actions">
+            <button type="button" onClick={() => setView('review')}>{t('studio.review')}</button>
+            <button type="button" onClick={() => window.print()}>{t('studio.print')}</button>
+            <button type="button" onClick={reset}>{t('studio.reset')}</button>
+          </div>
+        </header>
+      )}
+      {guided ? null : <p className="studio__print-note">{t('studio.printNote')}</p>}
 
       {showDevTools ? (
         <details className="studio-devtools">
@@ -463,6 +488,7 @@ function StudioView({ state }: { state: StudioState }) {
           </ul>
         </section>
 
+        {editing ? (
         <section className="studio-card studio-card--editor" aria-labelledby="studio-editor-title">
           <div className="studio-card__head">
             <div>
@@ -612,16 +638,19 @@ function StudioView({ state }: { state: StudioState }) {
             <button type="button" onClick={addEvent}>{t('studio.editor.addEvent')}</button>
           </fieldset>
         </section>
+        ) : null}
 
-        <EvidencePanel
-          assessment={assessment}
-          selectedId={selectedId}
-          draft={draft}
-          updateDraft={updateDraft}
-          commit={commit}
-          locale={locale}
-          t={t}
-        />
+        {reviewing ? (
+          <EvidencePanel
+            assessment={assessment}
+            selectedId={selectedId}
+            draft={draft}
+            updateDraft={updateDraft}
+            commit={commit}
+            locale={locale}
+            t={t}
+          />
+        ) : null}
       </div>
     </div>
   )

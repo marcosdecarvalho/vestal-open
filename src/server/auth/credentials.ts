@@ -2,6 +2,7 @@
 
 const encoder = new TextEncoder()
 
+export const JURY_PHYSICIAN_ACTOR_ID = 'actor_physician_jury'
 export const OWNER_ACTOR_ID = 'actor_owner_vestal'
 export const PHYSICIAN_BR_ACTOR_ID = 'actor_physician_br'
 export const PHYSICIAN_BR2_ACTOR_ID = 'actor_physician_br2'

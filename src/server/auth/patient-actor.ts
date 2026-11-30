@@ -22,7 +22,7 @@ const denied = (code: string, status: number): Response =>
 export async function requirePatientActor(
   request: Request,
 ): Promise<{ readonly patient: VerifiedPatient } | { readonly response: Response }> {
-  const claims = await readSessionClaims(request, env.VESTAL_SESSION_KEY)
+  const claims = await readSessionClaims(request, env.VESTAL_SESSION_KEY, true)
   if (claims === undefined || claims.role !== 'patient' || !isPatientActorId(claims.actorId)) {
     return { response: denied('session_required', 401) }
   }

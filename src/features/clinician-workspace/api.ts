@@ -56,6 +56,14 @@ export function readSession(): Promise<ApiResult<Actor>> {
   return request<Actor>('/api/clinician/session')
 }
 
+export function readDemoCapability(): Promise<ApiResult<{ demo: boolean }>> {
+  return request('/api/auth/signin')
+}
+
+export function enterDemo(): Promise<ApiResult<Actor>> {
+  return request('/api/auth/signin', post({ demo: true }))
+}
+
 export function signIn(actorId: string, passphrase: string): Promise<ApiResult<Actor>> {
   return request<Actor>('/api/auth/signin', post({ actorId, passphrase }))
 }
@@ -68,8 +76,12 @@ export function readWorkspace(filters: WorkspaceFilters): Promise<ApiResult<Work
   return request<WorkspaceResponse>(`/api/clinician/workspace${filtersToQuery(filters)}`)
 }
 
-export function readCase(caseId: string): Promise<ApiResult<CaseDetail>> {
-  return request<CaseDetail>(`/api/cases/detail?caseId=${encodeURIComponent(caseId)}`)
+export function readCase(caseId: string, revision?: number): Promise<ApiResult<CaseDetail>> {
+  const params = new URLSearchParams({
+    caseId,
+    ...(revision === undefined ? {} : { revision: String(revision) }),
+  })
+  return request<CaseDetail>(`/api/cases/detail?${params.toString()}`)
 }
 
 export function readInbox(): Promise<ApiResult<{ items: readonly InboxItem[] }>> {
@@ -79,11 +91,13 @@ export function readInbox(): Promise<ApiResult<{ items: readonly InboxItem[] }>>
 export function readExport(
   caseId: string,
   renderLocale: 'pt-BR' | 'en-US',
-  revision?: number,
+  revision: number | undefined,
+  expectedCaseRevision: number,
 ): Promise<ApiResult<ExportSnapshot>> {
   const params = new URLSearchParams({
     caseId,
     renderLocale,
+    expectedCaseRevision: String(expectedCaseRevision),
     ...(revision === undefined ? {} : { revision: String(revision) }),
   })
   return request<ExportSnapshot>(`/api/cases/export?${params.toString()}`)
@@ -107,6 +121,12 @@ export interface MutationPayload {
   readonly idempotencyKey: string
   readonly targetActorId?: string
   readonly body?: string
+  readonly note?: string
+  readonly dueDate?: string
+  readonly reason?: string
+  readonly itemCodes?: readonly string[]
+  readonly expectedEvidenceRevision?: number
+  readonly context?: string
 }
 
 export function mutate(payload: MutationPayload): Promise<ApiResult<MutationResult>> {

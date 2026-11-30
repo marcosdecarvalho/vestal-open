@@ -1,6 +1,7 @@
 /** Pure, versioned scientific adapters over confirmed assessment records. */
 
 export * from './bcrat'
+export * from './bcrat-mapping'
 export * from './fhs7'
 export * from './guidance'
 

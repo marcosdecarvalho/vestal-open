@@ -11,12 +11,12 @@ import { buildReadModel, runFreshness, type Assessment } from '../../domain/asse
 import {
   BCRAT_PUBLIC_AGE_MAX,
   BCRAT_PUBLIC_AGE_MIN,
-  evaluateBcratEligibility,
   evaluateFhs7,
   evaluateGuidance,
   FHS7_INSTRUMENT,
   FHS7_VERSION,
 } from '../../domain/instruments'
+import { bcratStatusOf } from './bcrat-service'
 import { buildPatientReport } from './report'
 import type { BcratState, EvidenceAvailability, Fhs7Outcome } from '../cases/types'
 import type { SubmittedSnapshot } from '../cases/types'
@@ -26,21 +26,13 @@ export interface CaseSummaryFields {
   readonly fhs7Indeterminate: boolean
   readonly fhs7Version: string
   readonly bcratState: BcratState
+  readonly bcratStatus: string
+  readonly bcratReasonCodes: readonly string[]
   readonly factCodes: readonly string[]
   readonly pedigreeCodes: readonly string[]
   readonly sourceIds: readonly string[]
   readonly proposalCodes: readonly string[]
   readonly snapshot: SubmittedSnapshot
-}
-
-function bcratStateOf(assessment: Assessment): BcratState {
-  const eligibility = evaluateBcratEligibility({
-    ageYears: assessment.guidanceContext?.ageYears,
-    referencePopulation: assessment.modelReferencePopulation,
-  })
-  if (eligibility.status === 'ineligible') return 'not_eligible'
-  if (eligibility.status === 'engine-unverified') return 'eligible_unverified'
-  return 'not_applicable'
 }
 
 /** Derive one case summary from an authoritative assessment revision. */
@@ -64,12 +56,15 @@ export function deriveCaseSummary(
     latest.payload.outcome === evaluated.outcome
   const authoritative = freshness === 'current' && agrees
   const outcome: Fhs7Outcome = authoritative ? evaluated.outcome : 'indeterminate'
+  const bcrat = bcratStatusOf(assessment)
 
   return {
     fhs7Outcome: outcome,
     fhs7Indeterminate: !authoritative || outcome === 'indeterminate',
     fhs7Version: latest?.version ?? 'unavailable',
-    bcratState: bcratStateOf(assessment),
+    bcratState: bcrat.state,
+    bcratStatus: bcrat.status,
+    bcratReasonCodes: [...bcrat.reasonCodes],
     factCodes: [...new Set(model.facts.map((fact) => fact.concept))],
     pedigreeCodes: [
       ...model.persons.map((person) => (person.isProband ? 'pedigree.proband' : `pedigree.${person.id}`)),
@@ -81,7 +76,9 @@ export function deriveCaseSummary(
       revision: assessment.revision,
       fhs7Outcome: outcome,
       fhs7Version: latest?.version ?? 'unavailable',
-      bcratState: bcratStateOf(assessment),
+      bcratState: bcrat.state,
+      bcratStatus: bcrat.status,
+      bcratReasonCodes: [...bcrat.reasonCodes],
       reportId,
       recordedAt,
       evidence: freezeSubmittedEvidence(assessment, reportId ?? 'report_unrecorded', recordedAt),

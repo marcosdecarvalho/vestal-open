@@ -1,6 +1,7 @@
 /** Server-backed patient continuation of the browser-local pedigree studio. */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import type { Ref } from 'react'
 import { useLocale } from '../../i18n/use-locale'
 import {
   confirmationTierLabel,
@@ -22,6 +23,7 @@ import {
   type PatientMessageKey,
 } from './messages'
 import {
+  canShareRevision,
   isActiveReportRequest,
   isGuestLoadFailure,
   isReportResponseForTarget,
@@ -44,6 +46,48 @@ interface Feedback {
   readonly kind: 'success' | 'error' | 'info'
   readonly key: PatientMessageKey
   readonly detail?: string
+}
+
+interface ShareConflict {
+  readonly caseRevision: number | undefined
+  readonly assessmentRevision: number | undefined
+}
+
+export interface PatientWorkspaceSections {
+  readonly header?: boolean
+  readonly feedback?: boolean
+  readonly session?: boolean
+  readonly inbox?: boolean
+  readonly report?: boolean
+  readonly reset?: boolean
+}
+
+/** Imperative seam used by the guided journey without duplicating server logic. */
+export interface PatientWorkspaceHandle {
+  ensureSession(): Promise<boolean>
+  save(): Promise<boolean>
+  submit(): Promise<boolean>
+  share(): Promise<boolean>
+  showReport(): Promise<void>
+  showSubmitted(revision?: number): Promise<void>
+  refreshInbox(): Promise<void>
+  /** Refresh case metadata after a share conflict without replacing the draft or pinned report. */
+  refreshShareContext(): Promise<void>
+  dismissShareConflict(): void
+  reset(): Promise<void>
+  snapshot(): {
+    readonly session: PatientSession | undefined
+    readonly saved: PatientLoad['saved']
+    readonly report: PatientReportSnapshot | undefined
+    readonly caseState: { caseId: string; caseRevision: number; submittedRevision: number } | undefined
+    readonly savedRevision: number | undefined
+    readonly canShare: boolean
+    readonly previousSubmittedRevision: number | undefined
+    readonly inbox: readonly PatientInboxEntry[]
+    readonly loadFailed: boolean
+    readonly shareConflict: ShareConflict | undefined
+    readonly busy: string | undefined
+  }
 }
 
 const REPORT_SELECTION_KEY = 'vestal.patient-report.v1'
@@ -91,7 +135,15 @@ function codeLabel(
   return candidate == null || candidate.length === 0 ? code : candidate
 }
 
-export function PatientWorkspace({ studio }: { studio: StudioState }) {
+export function PatientWorkspace({
+  studio,
+  handleRef,
+  sections,
+}: {
+  studio: StudioState
+  handleRef?: Ref<PatientWorkspaceHandle>
+  sections?: PatientWorkspaceSections
+}) {
   const { locale, setLocale } = useLocale()
   const t = patientT(locale)
   const [session, setSession] = useState<PatientSession | undefined>()
@@ -104,9 +156,11 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   const [inboxBusy, setInboxBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'info', key: 'patient.feedbackReady' })
   const [staleRevision, setStaleRevision] = useState<number | undefined>()
+  const [shareConflict, setShareConflict] = useState<ShareConflict | undefined>()
   const [caseState, setCaseState] = useState<
     { caseId: string; caseRevision: number; submittedRevision: number } | undefined
   >()
+  const [previousSubmittedRevision, setPreviousSubmittedRevision] = useState<number | undefined>()
   const loadRef = useRef<PatientLoad | undefined>(undefined)
   const reportRef = useRef<PatientReportSnapshot | undefined>(undefined)
   const reportSourceRef = useRef<'draft' | 'submitted'>('draft')
@@ -115,6 +169,10 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   const activeReportRequestRef = useRef<ActiveReportRequest | undefined>(undefined)
   const submittedSelectionRef = useRef<ReportSelection | undefined>(undefined)
   const restoredSelectionRef = useRef(false)
+  /** An explicit submit/share/last-submitted action outranks a stale stored selection. */
+  const explicitSubmittedRef = useRef(false)
+  /** Invalidates an in-flight guest load once a session is explicitly started. */
+  const sessionGenerationRef = useRef(0)
 
   const applyLoad = useCallback((next: PatientLoad | undefined) => {
     loadRef.current = next
@@ -225,11 +283,31 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
     }
   }, [])
 
+  /**
+   * Server loads refresh case metadata but must never silently discard local
+   * edits. The guided journey mounts this workspace only on its finish step,
+   * after family edits have already been committed in the browser studio.
+   */
+  function adoptLoadedAssessment(assessment: PatientLoad['assessment']): void {
+    if (assessment !== null && studio.commands.length === 0) {
+      studio.replaceAssessment(assessment)
+    }
+  }
+
+  /** A load started before a save must not roll the visible metadata backwards. */
+  function isStaleLoad(restored: PatientLoad): boolean {
+    const currentRevision = loadRef.current?.saved?.revision
+    if (currentRevision === undefined) return false
+    const incoming = restored.saved?.revision
+    return incoming === undefined || incoming < currentRevision
+  }
+
   useEffect(() => {
     let active = true
+    const generation = sessionGenerationRef.current
     void (async () => {
       const restored = await patientApi.load()
-      if (!active) return
+      if (!active || generation !== sessionGenerationRef.current) return
       if (!restored.ok) {
         if (isGuestLoadFailure(restored)) {
           // The unsigned load is an expected guest state, not a failure. The
@@ -243,10 +321,11 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
         setLoadFailed(true)
         return
       }
+      if (isStaleLoad(restored.data)) return
       setLoadFailed(false)
       applyLoad(restored.data)
       setSession(restored.data.actor)
-      if (restored.data.assessment !== null) studio.replaceAssessment(restored.data.assessment)
+      adoptLoadedAssessment(restored.data.assessment)
       await refreshInbox()
     })()
     return () => {
@@ -281,6 +360,9 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
 
   const ensureSession = useCallback(async (): Promise<boolean> => {
     if (session !== undefined) return true
+    // A guest load may still be in flight; it must not overwrite the session
+    // created here when it returns 401 from before the cookie existed.
+    const generation = ++sessionGenerationRef.current
     const started = await patientApi.session()
     if (!started.ok) {
       setFeedback({ kind: 'error', key: 'patient.saveError', detail: started.code })
@@ -288,18 +370,19 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
     }
     setSession(started.data)
     const restored = await patientApi.load()
-    if (restored.ok) {
+    if (generation !== sessionGenerationRef.current) return true
+    if (restored.ok && !isStaleLoad(restored.data)) {
       applyLoad(restored.data)
-      if (restored.data.assessment !== null) studio.replaceAssessment(restored.data.assessment)
+      adoptLoadedAssessment(restored.data.assessment)
       await refreshInbox()
     }
     return true
   }, [applyLoad, refreshInbox, session, studio])
 
-  const save = useCallback(async (): Promise<void> => {
+  const save = useCallback(async (): Promise<boolean> => {
     if (!(await ensureSession())) {
       setFeedback({ kind: 'error', key: 'patient.saveRequiresSession' })
-      return
+      return false
     }
     setBusy('save')
     try {
@@ -318,7 +401,7 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
           setStaleRevision(result.currentRevision)
         }
         setFeedback({ kind: 'error', key: 'patient.saveError', detail: result.code })
-        return
+        return false
       }
       const data = result.data
       const adopted = 'actor' in data
@@ -329,8 +412,22 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
         assessment,
         saved: data.saved,
       })
+      if (
+        data.saved?.submittedCaseId !== undefined &&
+        data.saved.submittedCaseRevision !== undefined &&
+        data.saved.submittedReportRevision !== undefined
+      ) {
+        // Explicit share always uses the server's current case and latest
+        // frozen report revision, never a stale browser-held revision.
+        setCaseState({
+          caseId: data.saved.submittedCaseId,
+          caseRevision: data.saved.submittedCaseRevision,
+          submittedRevision: data.saved.submittedReportRevision,
+        })
+      }
       setStaleRevision(undefined)
       setFeedback({ kind: 'success', key: 'patient.saved' })
+      return true
     } finally {
       setBusy(undefined)
     }
@@ -347,6 +444,24 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
     setStaleRevision(undefined)
     setFeedback({ kind: 'info', key: 'patient.staleBody' })
   }, [applyLoad, studio])
+
+  /**
+   * Recover case metadata after a concurrent clinician write without replacing
+   * the local assessment draft or the pinned submitted report. Sharing remains
+   * a separate, explicit action after this refresh.
+   */
+  const refreshShareContext = useCallback(async (): Promise<void> => {
+    const result = await patientApi.load()
+    if (!result.ok) {
+      setFeedback({ kind: 'error', key: 'patient.loadFailure', detail: result.code })
+      return
+    }
+    if (isStaleLoad(result.data)) return
+    applyLoad(result.data)
+    setSession(result.data.actor)
+    setShareConflict(undefined)
+    setFeedback({ kind: 'info', key: 'patient.shareRefreshed' })
+  }, [applyLoad])
 
   const showReport = useCallback(async (): Promise<void> => {
     const saved = loadRef.current?.saved
@@ -371,11 +486,16 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       if (revision === undefined) return
       // Retry and locale switches stay on this exact revision. Opening a newer
       // submitted revision is a separate, explicit action by the visitor.
-      submittedSelectionRef.current = {
+      if (explicitRevision !== undefined) explicitSubmittedRef.current = true
+      const selection: ReportSelection = {
         source: 'submitted',
         assessmentId: saved.assessmentId,
         revision,
       }
+      submittedSelectionRef.current = selection
+      // Persist the explicit target before the fetch resolves. A late restore
+      // effect must not resurrect an older pinned revision after a new share.
+      if (explicitRevision !== undefined) writeReportSelection(selection)
       await requestReport('submitted', revision)
     },
     [caseState?.submittedRevision, requestReport],
@@ -393,16 +513,17 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       setLoadFailed(true)
       return
     }
+    if (isStaleLoad(restored.data)) return
     setLoadFailed(false)
     applyLoad(restored.data)
     setSession(restored.data.actor)
-    if (restored.data.assessment !== null) studio.replaceAssessment(restored.data.assessment)
+    adoptLoadedAssessment(restored.data.assessment)
     await refreshInbox()
   }, [applyLoad, refreshInbox, studio])
 
   /** Restore the exact report kind and revision after reload or a locale switch. */
   useEffect(() => {
-    if (restoredSelectionRef.current) return
+    if (restoredSelectionRef.current || explicitSubmittedRef.current) return
     const saved = loadRef.current?.saved
     if (saved == null) return
     const selection = readReportSelection()
@@ -416,16 +537,16 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
     void showReport()
   }, [load, showReport, showSubmitted])
 
-  const submit = useCallback(async (): Promise<void> => {
+  const submit = useCallback(async (): Promise<boolean> => {
     const saved = loadRef.current?.saved
     if (saved == null) {
       setFeedback({ kind: 'error', key: 'patient.saveRequiresSession' })
-      return
+      return false
     }
     const jurisdiction = studio.assessment.guidanceJurisdiction
     if (jurisdiction === 'UNSPECIFIED') {
       setFeedback({ kind: 'error', key: 'patient.jurisdictionRequired' })
-      return
+      return false
     }
     setBusy('submit')
     try {
@@ -437,46 +558,64 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       )
       if (!result.ok) {
         setFeedback({ kind: 'error', key: 'patient.submitError', detail: result.code })
-        return
+        return false
       }
       setCaseState({
         caseId: result.data.caseId,
-        caseRevision: result.data.caseRevision,
-        submittedRevision: result.data.assessmentRevision,
+        caseRevision: result.data.submittedCaseRevision ?? result.data.caseRevision,
+        submittedRevision: result.data.submittedReportRevision ?? result.data.assessmentRevision,
       })
       setFeedback({ kind: 'success', key: 'patient.submitted', detail: result.data.caseId })
       await refreshInbox()
+      return true
     } finally {
       setBusy(undefined)
     }
   }, [refreshInbox, studio.assessment.guidanceJurisdiction])
 
-  const share = useCallback(async (): Promise<void> => {
+  const share = useCallback(async (): Promise<boolean> => {
     const saved = loadRef.current?.saved
-    if (saved == null || caseState == null) return
+    const current = caseState
+    if (saved == null || current == null || !canShareRevision(current, saved.revision)) return false
     setBusy('share')
+    let sharedRevision: number | undefined
     try {
       const result = await patientApi.share(
-        caseState.caseId,
-        caseState.caseRevision,
+        current.caseId,
+        current.caseRevision,
         saved.revision,
         newPatientKey(),
       )
       if (!result.ok) {
-        setFeedback({ kind: 'error', key: 'patient.submitError', detail: result.code })
-        return
+        if (result.code === 'revision_conflict') {
+          setShareConflict({
+            caseRevision: result.currentCaseRevision,
+            assessmentRevision: result.currentAssessmentRevision,
+          })
+          setFeedback({ kind: 'error', key: 'patient.shareConflict', detail: result.code })
+        } else {
+          setFeedback({ kind: 'error', key: 'patient.submitError', detail: result.code })
+        }
+        return false
       }
+      setShareConflict(undefined)
+      sharedRevision = result.data.assessmentRevision
+      setPreviousSubmittedRevision(current.submittedRevision)
       setCaseState({
         caseId: result.data.caseId,
-        caseRevision: result.data.caseRevision,
-        submittedRevision: result.data.assessmentRevision,
+        caseRevision: result.data.submittedCaseRevision ?? result.data.caseRevision,
+        submittedRevision: result.data.submittedReportRevision ?? sharedRevision,
       })
       setFeedback({ kind: 'success', key: 'patient.shared' })
       await refreshInbox()
+      // An explicit share pins the newly shared frozen revision; locale
+      // switches and reloads keep this exact revision from here on.
+      await showSubmitted(result.data.submittedReportRevision ?? sharedRevision)
+      return true
     } finally {
       setBusy(undefined)
     }
-  }, [caseState, refreshInbox])
+  }, [caseState, refreshInbox, showSubmitted])
 
   const reset = useCallback(async (): Promise<void> => {
     const saved = loadRef.current?.saved
@@ -503,6 +642,8 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
       setReport(undefined)
       setReportUnavailable(false)
       setCaseState(undefined)
+      setPreviousSubmittedRevision(undefined)
+      setShareConflict(undefined)
       setInbox([])
       studio.reset()
       setFeedback({
@@ -516,25 +657,61 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
   }, [applyLoad, studio])
 
   const saved = load?.saved
-  const canShare =
-    caseState !== undefined && saved != null && saved.revision > caseState.submittedRevision
+  const canShare = canShareRevision(caseState, saved?.revision)
+
+  useImperativeHandle(handleRef, () => ({
+    ensureSession,
+    save,
+    submit,
+    share,
+    showReport,
+    showSubmitted,
+    refreshInbox,
+    refreshShareContext,
+    dismissShareConflict: () => setShareConflict(undefined),
+    reset,
+    snapshot: () => ({
+      session,
+      saved: loadRef.current?.saved ?? null,
+      report: reportRef.current,
+      caseState,
+      savedRevision: loadRef.current?.saved?.revision,
+      canShare,
+      previousSubmittedRevision,
+      inbox,
+      loadFailed,
+      shareConflict,
+      busy,
+    }),
+  }))
+
+  const showHeader = sections?.header !== false
 
   return (
-    <section className="patient-workspace" aria-labelledby="patient-title">
-      <header className="patient-workspace__header">
-        <div>
-          <p className="studio__eyebrow">{t('patient.eyebrow')}</p>
-          <h1 id="patient-title">{t('patient.title')}</h1>
-          <p>{t('patient.subtitle')}</p>
-          <ul className="studio__badges">
-            <li>{t('patient.scope')}</li>
-          </ul>
-        </div>
-      </header>
+    <section
+      className="patient-workspace"
+      {...(showHeader
+        ? { 'aria-labelledby': 'patient-title' }
+        : { 'aria-label': t('patient.eyebrow') })}
+    >
+      {showHeader ? (
+        <header className="patient-workspace__header">
+          <div>
+            <p className="studio__eyebrow">{t('patient.eyebrow')}</p>
+            <h1 id="patient-title">{t('patient.title')}</h1>
+            <p>{t('patient.subtitle')}</p>
+            <ul className="studio__badges">
+              <li>{t('patient.scope')}</li>
+            </ul>
+          </div>
+        </header>
+      ) : null}
 
-      <div className="studio-feedback" role="status" aria-live="polite" data-kind={feedback.kind}>
-        <strong>{t(feedback.key)}</strong>
-      </div>
+      {sections?.feedback !== false ? (
+        <div className="studio-feedback" role="status" aria-live="polite" data-kind={feedback.kind}>
+          <strong>{t(feedback.key)}</strong>
+        </div>
+      ) : null}
       {loadFailed ? (
         <div className="patient-report-unavailable" role="alert">
           <strong>{t('patient.loadFailure')}</strong>
@@ -549,7 +726,9 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
         </p>
       ) : null}
 
+      {sections?.session !== false || sections?.inbox !== false ? (
       <div className="patient-grid">
+        {sections?.session !== false ? (
         <section className="review-card" aria-labelledby="patient-session-title">
           <h2 id="patient-session-title">{t('patient.sessionActive')}</h2>
           {session == null ? (
@@ -605,12 +784,36 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
               </div>
             </div>
           ) : null}
+          {shareConflict !== undefined ? (
+            <div className="patient-conflict" role="alert" data-conflict="share">
+              <strong>{t('patient.shareConflictTitle')}</strong>
+              <p>
+                {t('patient.shareConflictBody')}
+                {shareConflict.caseRevision === undefined
+                  ? ''
+                  : ` ${t('patient.shareConflictCase')} #${shareConflict.caseRevision}`}
+                {shareConflict.assessmentRevision === undefined
+                  ? ''
+                  : ` ${t('patient.shareConflictAssessment')} #${shareConflict.assessmentRevision}`}
+              </p>
+              <div className="patient-actions">
+                <button type="button" onClick={() => void refreshShareContext()}>
+                  {t('patient.refreshCase')}
+                </button>
+                <button type="button" onClick={() => setShareConflict(undefined)}>
+                  {t('patient.keepLocal')}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <p className="patient-note">{t('patient.submitBody')}</p>
           {studio.assessment.guidanceJurisdiction === 'UNSPECIFIED' ? (
             <p className="patient-note">{t('patient.jurisdictionRequired')}</p>
           ) : null}
         </section>
+        ) : null}
 
+        {sections?.inbox !== false ? (
         <section className="review-card" aria-labelledby="patient-inbox-title">
           <h2 id="patient-inbox-title">{t('patient.inboxTitle')}</h2>
           <button type="button" disabled={inboxBusy || busy !== undefined || session == null} onClick={() => void refreshInbox()}>
@@ -633,13 +836,24 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
                       {t('patient.inbox.revision')}: #{item.assessmentRevision}
                     </span>
                   ) : null}
+                  {item.detailText !== undefined ? (
+                    <span className="patient-inbox__message">{item.detailText}</span>
+                  ) : null}
+                  {item.evidence?.map((reference) => (
+                    <span key={reference.code} className="patient-inbox__evidence">
+                      {t('patient.inbox.evidence')}: {conceptLabel(reference.labelCode, locale)} ·{' '}
+                      {reference.sourceText}
+                    </span>
+                  ))}
                   <time>{item.createdAt}</time>
                 </li>
               ))}
             </ul>
           )}
         </section>
+        ) : null}
       </div>
+      ) : null}
 
       {reportUnavailable ? (
         <div className="patient-report-unavailable" role="alert">
@@ -655,7 +869,7 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
         </div>
       ) : null}
 
-      {report !== undefined ? (
+      {sections?.report !== false && report !== undefined ? (
         <article
           className="patient-report"
           data-source={report.source}
@@ -787,13 +1001,15 @@ export function PatientWorkspace({ studio }: { studio: StudioState }) {
         </article>
       ) : null}
 
-      <section className="review-card patient-reset" aria-labelledby="patient-reset-title">
-        <h2 id="patient-reset-title">{t('patient.resetTitle')}</h2>
-        <p>{t('patient.resetBody')}</p>
-        <button type="button" disabled={busy !== undefined || session == null} onClick={() => void reset()}>
-          {t('patient.reset')}
-        </button>
-      </section>
+      {sections?.reset !== false ? (
+        <section className="review-card patient-reset" aria-labelledby="patient-reset-title">
+          <h2 id="patient-reset-title">{t('patient.resetTitle')}</h2>
+          <p>{t('patient.resetBody')}</p>
+          <button type="button" disabled={busy !== undefined || session == null} onClick={() => void reset()}>
+            {t('patient.reset')}
+          </button>
+        </section>
+      ) : null}
     </section>
   )
 }

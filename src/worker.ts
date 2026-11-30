@@ -1,3 +1,4 @@
+import { runJuryRequest } from './server/cases/jury-scope'
 /**
  * Vestal Worker entry: the site perimeter runs before SSR, server routes and
  * static asset delivery. Wrangler's `assets.run_worker_first` plus the ASSETS
@@ -26,6 +27,9 @@ export default {
     if (request.method === 'GET' || request.method === 'HEAD') {
       const assetResponse = await env.ASSETS.fetch(request)
       if (assetResponse.status !== 404) return assetResponse
+    }
+    if (env.VESTAL_ACCESS_MODE === 'public' && env.VESTAL_JURY_DEMO === 'enabled' && env.VESTAL_SESSION_KEY) {
+      return runJuryRequest(request, env.VESTAL_SESSION_KEY, () => start.fetch(request))
     }
     return start.fetch(request)
   },

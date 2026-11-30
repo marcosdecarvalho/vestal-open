@@ -321,6 +321,7 @@ describe('WP-10 SQLite-backed case store', () => {
           caseId: firstCase,
           expectedRevision: type === 'contact' ? 3 : 4,
           idempotencyKey: key,
+          body: type === 'contact' ? 'Synthetic contact message.' : 'Which relative was diagnosed first?',
         },
       })
     }

@@ -14,6 +14,12 @@ interface Env {
   VESTAL_ACCESS_CODE?: string
   /** HMAC key for signed gate and session cookies; server-only secret. */
   VESTAL_SESSION_KEY?: string
+  /**
+   * Server-side AI capability switch. Missing or unknown values are closed;
+   * `fixture` enables only labeled synthetic proposal responses.
+   */
+  VESTAL_AI_ENABLED?: string
+    VESTAL_JURY_DEMO?: string
 }
 
 declare namespace Cloudflare {
@@ -26,5 +32,8 @@ declare namespace Cloudflare {
     VESTAL_ACCESS_CODE?: string
     /** HMAC key for signed gate and session cookies; server-only secret. */
     VESTAL_SESSION_KEY?: string
+    /** Fixture-only AI capability switch; missing or unknown values are closed. */
+    VESTAL_AI_ENABLED?: string
+    VESTAL_JURY_DEMO?: string
   }
 }

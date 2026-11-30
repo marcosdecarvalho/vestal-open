@@ -175,6 +175,7 @@ describe('WP-08 clinician workspace store', () => {
       idempotencyKey: 'forward-br2',
       targetActorId: PHYSICIAN_BR2_ACTOR_ID,
       expectedRevision: 2,
+      context: 'Please review the family cancer history.',
     })
     expect(forwarded.status).toBe(200)
     const record = forwarded.state.cases['case-001'] as CaseRecord
@@ -184,7 +185,14 @@ describe('WP-08 clinician workspace store', () => {
     expect(forwarded.state.inbox[PHYSICIAN_BR2_ACTOR_ID]?.[0]).toMatchObject({
       caseId: 'case-001',
       kind: 'forwarded',
+      context: 'Please review the family cancer history.',
+      recipientActorId: PHYSICIAN_BR2_ACTOR_ID,
       read: false,
+    })
+    expect(record.forwardContext).toBe('Please review the family cancer history.')
+    expect(record.audit.at(-1)).toMatchObject({
+      type: 'forward',
+      context: 'Please review the family cancer history.',
     })
 
     expect(detail(forwarded.state, PHYSICIAN_BR_ACTOR_ID, 'case-001').result.status).toBe(404)
@@ -203,14 +211,31 @@ describe('WP-08 clinician workspace store', () => {
   it('records tasks, messages, contact, clarification and review with audit effects', () => {
     let state = mutate(seeded(), PHYSICIAN_BR_ACTOR_ID, baseRequest('claim', 'case-001')).state
     const actions: readonly MutationRequest[] = [
-      { ...baseRequest('contact', 'case-001'), idempotencyKey: 'contact-1', expectedRevision: 2 },
+      {
+        ...baseRequest('contact', 'case-001'),
+        idempotencyKey: 'contact-1',
+        expectedRevision: 2,
+        body: 'Synthetic contact message.',
+      },
       {
         ...baseRequest('clarification', 'case-001'),
         idempotencyKey: 'clarify-1',
         expectedRevision: 3,
+        body: 'Which relative was diagnosed first?',
       },
-      { ...baseRequest('review', 'case-001'), idempotencyKey: 'review-1', expectedRevision: 4 },
-      { ...baseRequest('addTask', 'case-001'), idempotencyKey: 'task-1', expectedRevision: 5 },
+      {
+        ...baseRequest('review', 'case-001'),
+        idempotencyKey: 'review-1',
+        expectedRevision: 4,
+        reason: 'Evidence checked against the frozen snapshot.',
+      },
+      {
+        ...baseRequest('addTask', 'case-001'),
+        idempotencyKey: 'task-1',
+        expectedRevision: 5,
+        note: 'Ask about the second primary.',
+        dueDate: '2026-12-15',
+      },
       {
         ...baseRequest('message', 'case-001'),
         idempotencyKey: 'message-1',
@@ -226,10 +251,27 @@ describe('WP-08 clinician workspace store', () => {
     }
     const record = state.cases['case-001'] as CaseRecord
     expect(record.revision).toBe(7)
-    expect(record.status).toBe('in_review')
+    expect(record.status).toBe('reviewed')
+    expect(record.reviewNote).toBe('Evidence checked against the frozen snapshot.')
     expect(record.audit).toHaveLength(7)
-    expect(record.tasks).toHaveLength(1)
-    expect(record.messages).toHaveLength(1)
+    expect(record.tasks).toMatchObject([
+      { kind: 'follow_up', note: 'Ask about the second primary.', dueDate: '2026-12-15', done: false },
+    ])
+    expect(record.messages).toHaveLength(3)
+    expect(record.messages[0]).toMatchObject({
+      kind: 'contact',
+      body: 'Synthetic contact message.',
+    })
+    expect(record.messages[1]).toMatchObject({
+      kind: 'clarification',
+      body: 'Which relative was diagnosed first?',
+      targetCodes: undefined,
+    })
+    expect(record.messages[2]).toMatchObject({
+      kind: 'message',
+      body: 'Synthetic clarification question.',
+    })
+    expect(record.audit.at(-1)?.detailText).toBe('Synthetic clarification question.')
     expect(state.inbox[PHYSICIAN_BR2_ACTOR_ID]?.some((item) => item.kind === 'message')).toBe(true)
 
     const inbox = run(state, { op: 'inbox', actorId: PHYSICIAN_BR2_ACTOR_ID, now: NOW })

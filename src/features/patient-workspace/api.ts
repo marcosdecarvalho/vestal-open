@@ -84,7 +84,12 @@ export const patientApi = {
     commands: readonly AssessmentCommand[],
     idempotencyKey: string,
   ) =>
-    post<{ assessment: Assessment; saved: PatientLoad['saved'] }>({
+    post<{
+      assessment: Assessment
+      saved: PatientLoad['saved']
+      submittedCaseRevision?: number
+      submittedReportRevision?: number
+    }>({
       op: 'save',
       assessmentId,
       expectedRevision,

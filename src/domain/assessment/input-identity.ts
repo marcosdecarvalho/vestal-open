@@ -13,6 +13,7 @@
 
 import { asConfirmedInputIdentity } from './ids'
 import { buildReadModel } from './read-model'
+import { BCRAT_IDENTITY_CONCEPTS } from './types'
 import type { Assessment, ConfirmedInputIdentity, DerivedRun } from './types'
 
 export const INPUT_IDENTITY_ALGORITHM = 'vestal-canonical-json-fnv1a32-v1'
@@ -27,6 +28,114 @@ export const LEGACY_INPUT_IDENTITY = asConfirmedInputIdentity('legacy-unresolved
  */
 export const CURRENT_INSTRUMENT_VERSIONS: Readonly<Record<string, string>> = {
   'FHS-7-v1': '1.1.0',
+  'BCRAT-v1': '1.0.0',
+}
+
+/**
+ * BCRAT identity is intentionally narrow: the interface locale, display names,
+ * unrelated facts and later write history must never stale a result. Only
+ * facts that can change the mapped input, the reference population and the
+ * mother/full-sister/daughter structure that defines the first-degree count
+ * are included.
+ */
+function bcratRelevantPersonIds(model: ReturnType<typeof buildReadModel>): ReadonlySet<string> {
+  const proband = model.proband
+  if (proband === undefined) return new Set()
+  const parentRelationships = model.relationships.filter(
+    (relationship) =>
+      relationship.kind === 'biological_parent' && relationship.toPersonId === proband.id,
+  )
+  const parents = parentRelationships.map((relationship) => relationship.fromPersonId)
+  const childrenByParent = new Map<string, Set<string>>()
+  for (const relationship of model.relationships) {
+    if (relationship.kind !== 'biological_parent' || !parents.includes(relationship.fromPersonId)) {
+      continue
+    }
+    const children = childrenByParent.get(relationship.fromPersonId) ?? new Set<string>()
+    children.add(relationship.toPersonId)
+    childrenByParent.set(relationship.fromPersonId, children)
+  }
+  const fullSiblings =
+    parents.length === 0
+      ? []
+      : [...new Set([...childrenByParent.values()].flatMap((children) => [...children]))].filter(
+          (child) =>
+            child !== proband.id &&
+            parents.every((parent) => childrenByParent.get(parent)?.has(child) === true),
+        )
+  const children = model.relationships
+    .filter(
+      (relationship) =>
+        relationship.kind === 'biological_parent' && relationship.fromPersonId === proband.id,
+    )
+    .map((relationship) => relationship.toPersonId)
+  return new Set<string>([proband.id, ...parents, ...fullSiblings, ...children])
+}
+
+function bcratSnapshotOf(assessment: Assessment): Record<string, unknown> {
+  const model = buildReadModel(assessment)
+  const concepts = new Set<string>(BCRAT_IDENTITY_CONCEPTS)
+  const relevant = bcratRelevantPersonIds(model)
+  const probandId = model.proband?.id
+  return {
+    schema: 3,
+    assessmentId: assessment.id,
+    modelReferencePopulation: assessment.modelReferencePopulation,
+    persons: model.persons
+      .filter((person) => relevant.has(person.id))
+      .map((person) => ({
+        id: person.id,
+        isProband: person.isProband,
+        status: person.status,
+        ambiguity: person.ambiguity,
+        sexAssignedAtBirth: person.sexAssignedAtBirth,
+      })),
+    relationships: model.relationships
+      .filter(
+        (relationship) =>
+          relationship.kind === 'biological_parent' &&
+          (relevant.has(relationship.fromPersonId) ||
+            relevant.has(relationship.toPersonId) ||
+            relationship.toPersonId === probandId),
+      )
+      .map((relationship) => ({
+        id: relationship.id,
+        fromPersonId: relationship.fromPersonId,
+        toPersonId: relationship.toPersonId,
+        kind: relationship.kind,
+        status: relationship.status,
+        ambiguity: relationship.ambiguity,
+      })),
+    cancerEvents: model.cancerEvents
+      .filter((event) => event.site === 'breast' && relevant.has(event.personId))
+      .map((event) => ({
+        id: event.id,
+        personId: event.personId,
+        site: event.site,
+        confirmation: event.confirmation,
+        status: event.status,
+        ambiguity: event.ambiguity,
+      })),
+    facts: model.facts
+      .filter((fact) => concepts.has(fact.concept) && relevant.has(fact.subjectId))
+      .map((fact) => ({
+        assertionId: fact.assertionId,
+        subjectId: fact.subjectId,
+        concept: fact.concept,
+        normalized: fact.normalized,
+        confirmationTier: fact.confirmationTier,
+        revision: fact.revision,
+      })),
+    reviewQueue: model.reviewQueue
+      .filter((item) => concepts.has(item.concept) && relevant.has(item.subjectId))
+      .map((item) => ({
+        assertionId: item.assertionId,
+        subjectId: item.subjectId,
+        concept: item.concept,
+        status: item.status,
+        value: item.value,
+      })),
+  }
 }
 
 export type RunFreshness = 'current' | 'stale' | 'unavailable'
@@ -118,9 +227,7 @@ function snapshotOf(assessment: Assessment, instrument: string): Record<string, 
       guidanceContext: assessment.guidanceContext ?? null,
     }
   }
-  if (instrument.startsWith('BCRAT')) {
-    return { ...clinical, modelReferencePopulation: assessment.modelReferencePopulation }
-  }
+  if (instrument.startsWith('BCRAT')) return bcratSnapshotOf(assessment)
   return clinical
 }
 

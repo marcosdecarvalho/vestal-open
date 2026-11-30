@@ -31,6 +31,7 @@ import type {
   ReportFhs7Item,
   ReportInstrumentState,
 } from '../../features/patient-workspace/types'
+import { bcratReportStateOf } from './bcrat-service'
 
 function latestRun(assessment: Assessment, instrument: string): DerivedRun | undefined {
   return Object.values(assessment.derivedRuns)
@@ -162,11 +163,7 @@ export function buildPatientReport(
       reviewRequired: guidanceVisible ? navigated.reviewRequired : true,
       ageBand: guidanceVisible && navigated.ageBand !== undefined ? { ...navigated.ageBand } : undefined,
     },
-    bcrat: {
-      available: false,
-      reasonCode: 'bcrat.unavailable',
-      stateCode: 'report.bcratUnavailable',
-    },
+    bcrat: bcratReportStateOf(assessment),
     runs: Object.values(assessment.derivedRuns)
       .slice()
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt))

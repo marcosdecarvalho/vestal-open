@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify:bcrat": "node --experimental-strip-types scripts/verify-bcrat-parity.ts",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

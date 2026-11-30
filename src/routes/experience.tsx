@@ -1,10 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { ScopeNotices } from '../components/ScopeNotices'
-import { PatientWorkspace } from '../features/patient-workspace/PatientWorkspace'
-import { PedigreeStudio } from '../features/pedigree-studio/PedigreeStudio'
-import { useStudioState } from '../features/pedigree-studio/state'
 import { getMessages } from '../i18n/messages'
 import type { RootContext } from '../i18n/request-locale'
+import { PatientIntake } from '../features/patient-intake/PatientIntake'
 
 export const Route = createFileRoute('/experience')({
   head: ({ match }) => {
@@ -23,12 +20,9 @@ export const Route = createFileRoute('/experience')({
 })
 
 function ExperiencePage() {
-  const studio = useStudioState()
   return (
-    <main id="main" className="page shell page--studio">
-      <PedigreeStudio state={studio} />
-      <PatientWorkspace studio={studio} />
-      <ScopeNotices />
+    <main id="main" className="page shell page--journey">
+      <PatientIntake />
     </main>
   )
 }

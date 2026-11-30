@@ -1,3 +1,4 @@
+import { JURY_PHYSICIAN_ACTOR_ID } from '../auth/credentials'
 /**
  * Deterministic synthetic seed for the local clinician workspace. No raw
  * project evidence, hosted data, real identifiers or BCRAT numbers are used.
@@ -173,6 +174,8 @@ function legacySubmittedSnapshot(
     fhs7Outcome: prior?.fhs7Outcome ?? caseRecord.fhs7Outcome,
     fhs7Version: prior?.fhs7Version ?? caseRecord.fhs7Version,
     bcratState: prior?.bcratState ?? caseRecord.bcratState,
+    bcratStatus: prior?.bcratStatus ?? caseRecord.bcratStatus ?? 'unmapped',
+    bcratReasonCodes: [...(prior?.bcratReasonCodes ?? caseRecord.bcratReasonCodes ?? [])],
     reportId: prior?.reportId,
     recordedAt,
     // The body is not recoverable from a later assessment or the summary codes.
@@ -237,7 +240,17 @@ export function normalizeState(value: CaseState | undefined): CaseState {
 }
 
 /** Idempotent owner-controlled seeding; an already seeded state is unchanged. */
-export function seedState(state: CaseState): CaseState {
+export function seedState(state: CaseState, jury = false): CaseState {
+  if (jury && state.physicians[JURY_PHYSICIAN_ACTOR_ID] === undefined) {
+    const physician: PhysicianRecord = {
+      actorId: JURY_PHYSICIAN_ACTOR_ID,
+      displayName: 'Vestal Demo',
+      role: 'physician',
+      active: true,
+      jurisdictions: ['BR', 'US'],
+    }
+    state = { ...state, physicians: { ...state.physicians, [physician.actorId]: physician } }
+  }
   if (state.seededAt !== null) return state
   const physicians: Record<string, PhysicianRecord> = { ...state.physicians }
   for (const physician of DEMO_PHYSICIANS) physicians[physician.actorId] = physician

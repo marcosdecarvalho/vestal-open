@@ -4,6 +4,9 @@ import { requireSessionActor } from '../../../server/auth/route-actor'
 import { callCaseStore, jsonResponse } from '../../../server/cases/client'
 import type { MutationRequest, MutationType } from '../../../server/cases/types'
 
+const text = (value: unknown, limit: number): string | undefined =>
+  typeof value === 'string' && value.trim().length > 0 ? value.trim().slice(0, limit) : undefined
+
 const TYPES: readonly MutationType[] = [
   'claim',
   'contact',
@@ -49,14 +52,26 @@ export const Route = createFileRoute('/api/cases/mutate')({
             headers: { 'Cache-Control': 'no-store' },
           })
         }
+        const evidenceText = body.expectedEvidenceRevision
+        const expectedEvidenceRevision =
+          typeof evidenceText === 'number' && Number.isInteger(evidenceText) ? evidenceText : undefined
         const mutation: MutationRequest = {
           type: type as MutationType,
           caseId: caseId.slice(0, 80),
           expectedRevision,
           idempotencyKey,
-          targetActorId:
-            typeof body.targetActorId === 'string' ? body.targetActorId.slice(0, 80) : undefined,
-          body: typeof body.body === 'string' ? body.body.slice(0, 1000) : undefined,
+          targetActorId: text(body.targetActorId, 80),
+          body: text(body.body, 1000),
+          note: text(body.note, 1000),
+          dueDate: text(body.dueDate, 10),
+          reason: text(body.reason, 1000),
+          itemCodes: Array.isArray(body.itemCodes)
+            ? body.itemCodes
+                .filter((code): code is string => typeof code === 'string')
+                .map((code) => code.slice(0, 80))
+            : undefined,
+          expectedEvidenceRevision,
+          context: text(body.context, 280),
         }
         return jsonResponse(
           await callCaseStore(env, {

@@ -27,6 +27,15 @@ export const patientPtBR = {
     'Outra revisão é a versão atual do servidor. Escolha carregar essa versão ou manter o rascunho local e tentar novamente.',
   'patient.useServer': 'Carregar versão do servidor',
   'patient.keepLocal': 'Manter rascunho local',
+  'patient.shareConflict': 'O caso mudou; revise e compartilhe novamente.',
+  'patient.shareConflictTitle': 'O caso mudou antes do compartilhamento',
+  'patient.shareConflictBody':
+    'Seu rascunho e a cópia enviada fixada foram preservados. Atualize os dados do caso e escolha Compartilhar novamente; nenhuma revisão foi substituída automaticamente.',
+  'patient.shareConflictCase': 'Revisão atual do caso',
+  'patient.shareConflictAssessment': 'Revisão atual da avaliação',
+  'patient.refreshCase': 'Atualizar dados do caso',
+  'patient.shareRefreshed':
+    'Dados do caso atualizados. Confira a pergunta e compartilhe novamente quando quiser.',
   'patient.reportTitle': 'Relatório bilíngue versionado',
   'patient.reportBody':
     'Gerado a partir de uma única revisão autorizada. Trocar o idioma altera apenas os rótulos: evidências, jurisdição, versões e população de referência permanecem as mesmas.',
@@ -106,6 +115,7 @@ export const patientPtBR = {
   'patient.inbox.detail': 'Caso',
   'patient.inbox.reference': 'Referência',
   'patient.inbox.revision': 'Revisão',
+  'patient.inbox.evidence': 'Trecho da evidência',
   'patient.inboxError': 'Não foi possível carregar a caixa de entrada.',
   'patient.resetTitle': 'Encerrar demonstração',
   'patient.resetBody':
@@ -153,6 +163,15 @@ export const patientEnUS = {
     'Another revision is now current on the server. Load that version or keep the local draft and try again.',
   'patient.useServer': 'Load server version',
   'patient.keepLocal': 'Keep local draft',
+  'patient.shareConflict': 'The case changed; review it and share again.',
+  'patient.shareConflictTitle': 'The case changed before sharing',
+  'patient.shareConflictBody':
+    'Your draft and pinned submitted copy were preserved. Refresh the case data, then choose Share again; no revision was substituted automatically.',
+  'patient.shareConflictCase': 'Current case revision',
+  'patient.shareConflictAssessment': 'Current assessment revision',
+  'patient.refreshCase': 'Refresh case data',
+  'patient.shareRefreshed':
+    'Case data refreshed. Read the question and share again when you are ready.',
   'patient.reportTitle': 'Versioned bilingual report',
   'patient.reportBody':
     'Generated from one authorized revision. Switching language changes labels only: evidence, jurisdiction, versions and reference population stay the same.',
@@ -232,6 +251,7 @@ export const patientEnUS = {
   'patient.inbox.detail': 'Case',
   'patient.inbox.reference': 'Reference',
   'patient.inbox.revision': 'Revision',
+  'patient.inbox.evidence': 'Evidence source text',
   'patient.inboxError': 'The inbox could not be loaded.',
   'patient.resetTitle': 'End demonstration',
   'patient.resetBody':

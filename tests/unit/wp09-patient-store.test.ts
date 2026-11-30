@@ -224,8 +224,8 @@ describe('WP-09 patient identity and authoritative revision', () => {
     const record = saved(result.state)
     expect(record.assessment.id).toBe(ASSESSMENT)
     expect(record.assessment.ownerId).toBe(PATIENT)
-    // One adoption event plus server-computed FHS-7 and care-navigation runs.
-    expect(record.revision).toBe(fixture.revision + 3)
+    // One adoption event plus server-computed FHS-7, care-navigation and BCRAT runs.
+    expect(record.revision).toBe(fixture.revision + 4)
     expect(Object.values(record.assessment.derivedRuns).some((run) => run.version === 'planned-v0')).toBe(false)
     expect(record.assessment.derivedRuns[Object.keys(record.assessment.derivedRuns)[0]!]?.inputIdentity).toBeDefined()
     expect(record.assessment.audit.at(-1)?.actor).toMatchObject({ actorId: PATIENT, role: 'patient' })
@@ -277,8 +277,8 @@ describe('WP-09 patient identity and authoritative revision', () => {
     const accepted = persistCommands(state, [command], 'key_save_ok')
     expect(accepted.status).toBe(200)
     const after = saved(accepted.state)
-    // One caller command plus two server-derived runs.
-    expect(after.revision).toBe(before.revision + 3)
+    // One caller command plus three server-derived runs.
+    expect(after.revision).toBe(before.revision + 4)
     expect(after.assessment.interfaceLocale).toBe('en-US')
     const appended = after.assessment.audit.slice(before.assessment.audit.length)
     expect(appended.every((event) => event.actor.actorId === PATIENT && event.actor.role === 'patient')).toBe(true)
@@ -286,6 +286,7 @@ describe('WP-09 patient identity and authoritative revision', () => {
       before.revision,
       before.revision + 1,
       before.revision + 2,
+      before.revision + 3,
     ])
 
     const replay = persistCommands(accepted.state, [command], 'key_save_ok', PATIENT, before.revision)
@@ -332,7 +333,7 @@ describe('WP-09 patient identity and authoritative revision', () => {
     const accepted = persistCommands(state, [first, second], 'key_save_batch')
     expect(accepted.status).toBe(200)
     const after = saved(accepted.state)
-    expect(after.revision).toBe(before.revision + 4)
+    expect(after.revision).toBe(before.revision + 5)
     expect(after.assessment.interfaceLocale).toBe('pt-BR')
     const appended = after.assessment.audit.slice(before.assessment.audit.length)
     expect(appended.every((event) => event.actor.actorId === PATIENT)).toBe(true)
@@ -522,6 +523,7 @@ describe('WP-09 report and submission link', () => {
       caseId,
       expectedRevision: caseRecord.revision + 1,
       idempotencyKey: 'key_contact_0001',
+      body: 'Synthetic contact message.',
     }
     const contact = mutate(claimed.state, PHYSICIAN_BR_ACTOR_ID, base)
     expect(contact.status).toBe(200)
@@ -530,6 +532,7 @@ describe('WP-09 report and submission link', () => {
       type: 'clarification',
       expectedRevision: caseRecord.revision + 2,
       idempotencyKey: 'key_clarify_0001',
+      body: 'Which relative was diagnosed first?',
     })
     expect(afterContact.status).toBe(200)
     const inbox = run(afterContact.state, { op: 'patientInbox', actorId: PATIENT, now: NOW })
@@ -542,6 +545,7 @@ describe('WP-09 report and submission link', () => {
       caseId: 'case-001',
       expectedRevision: 1,
       idempotencyKey: 'key_contact_seed',
+      body: 'Synthetic contact message.',
     })
     expect(seedCase.status).toBe(200)
     expect((seedCase.state.inbox[PATIENT] ?? []).length).toBe(0)
@@ -560,9 +564,11 @@ describe('WP-09 report and submission link', () => {
       code: 'revision_conflict',
       currentAssessmentRevision: nextRevision,
     })
-    expect(share(savedNext.state, caseId, 0, nextRevision).body).toEqual({
+    expect(share(savedNext.state, caseId, 0, nextRevision).body).toMatchObject({
       code: 'revision_conflict',
       currentRevision: 1,
+      currentCaseRevision: 1,
+      currentAssessmentRevision: nextRevision,
     })
 
     const shared = share(savedNext.state, caseId, 1, nextRevision)
