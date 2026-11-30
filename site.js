@@ -7,37 +7,35 @@ const translations = {
     language: 'Language',
     navCase: 'Interactive case',
     navFeatures: 'Features',
-    heroTitle: ['Family history,', 'with evidence.'],
-    heroLede: 'Vestal organizes family accounts into a pedigree that can be reviewed. Each detail can be checked before it informs hereditary breast cancer screening and a conversation with a healthcare professional.',
-    heroCta: 'Explore an example',
-    liveHeading: 'Try Vestal',
-    liveHelp: 'Submit a fictional case in the assessment. Then open the clinician workspace in the same browser to review the submitted case.',
+    navAccess: 'Open Vestal',
+    heroCategory: 'Hereditary breast cancer screening',
+    heroTitle: ['From family history', 'to clinical review.'],
+    heroLede: 'Record your family’s cancer history, check the pedigree, and share an FHS-7 report that shows the information behind each answer.',
+    heroCta: 'See the case',
+    liveHelp: 'No account required. Use fictional data only. To review a case you submitted, open the clinician workspace in the same browser.',
     livePatient: 'Start an assessment',
     liveClinician: 'Open clinician workspace',
-    source: 'Code on GitHub',
+    source: 'Source on GitHub',
     graphTitle: 'Family pedigree',
-    syntheticCase: 'Synthetic case',
+    figureContext: 'Marina’s family',
+    figureEvidenceLabel: 'Marina’s account',
+    figureEvidenceQuote: '“My mother was diagnosed with breast cancer at 54.”',
     diagram: 'Illustrative pedigree across three generations. Cancer history is marked for the maternal grandmother and mother. The person being assessed is highlighted.',
     generationOne: 'Grandparents',
     generationTwo: 'Parents',
     generationThree: 'Person assessed',
     legendEvent: 'Cancer history',
     legendPerson: 'Person assessed',
-    trailer: 'From the original account to professional review',
-    trailerEnd: 'Prototype · synthetic data',
-    caseEyebrow: 'Interactive demonstration',
-    caseTitle: 'Follow a case.',
-    caseLede: 'Walk through a fictional family history, from checking a family account to a professional reviewing the report.',
+    caseTitle: 'How a case is reviewed',
+    caseLede: 'Follow Marina’s history from the initial account through evidence review and into the report.',
     caseName: 'Marina’s family history',
     caseMeta: 'Fictional case · Brazil',
-    caseTag: 'Guided demo',
     steps: 'Case steps',
     stepOne: 'Record an account',
     stepTwo: 'Check the evidence',
     stepThree: 'Review the report',
-    featureEyebrow: 'Vestal features',
-    featureTitle: 'A history you can verify.',
-    featureLede: 'People can record what they know. Reviewers can see where each detail came from and ask for clarification.',
+    featureTitle: 'From intake to report',
+    featureLede: 'The original account stays linked to the family relationship and cancer history. Reviewers can check where each detail came from and ask for clarification.',
     treeTitle: 'Editable pedigree',
     treeBody: 'Organize family relationships and cancer events by generation. Check details in the diagram or the family list.',
     evidenceTitle: 'Traceable evidence',
@@ -45,20 +43,16 @@ const translations = {
     screenTitle: 'FHS-7 screening',
     screenBody: 'Review all seven items with evidence for each answer and see where information is still missing.',
     reviewTitle: 'Professional review',
-    reviewBody: 'Share a specific revision. A clinician can review the report, examine its evidence, and request clarification.',
-    scopeEyebrow: 'Use and scope',
-    scopeTitle: 'Prepare for the next conversation.',
-    scopeBody: 'Vestal is designed to help people prepare for an appointment or support family history collection in health services. The goal is for both people and professionals to review the same history, even when parts are missing.',
+    reviewBody: 'Share the report. In the clinician workspace, a reviewer can open the submitted version, examine the evidence, and ask for clarification.',
+    scopeTitle: 'A shared family history',
+    scopeBody: 'Vestal helps organize family history before an appointment. In the report, clinicians can see what has been recorded and which details still need clarification.',
     localesTitle: 'Portuguese and English',
-    localesBody: 'Switch the interface or report language while keeping the same case and jurisdiction.',
-    limitsTitle: 'Clinical limits',
-    limitsBody: 'A demonstration prototype using fictional data. FHS-7 screening supports professional review. Numerical BCRAT estimates remain unavailable.',
-    demoTitle: 'Demo data',
-    demoBody: 'Use fictional information only. Both demo areas are open without an account.',
-    footer: 'Prototype for Hack Brasil 2026',
+    localesBody: 'Switch the interface and report language while keeping the same case.',
+    limitsTitle: 'The role of FHS-7',
+    limitsBody: 'Screening organizes family history findings for clinical review. A screening result does not establish a diagnosis.',
     top: 'Back to top',
     fhsReference: 'FHS-7 study',
-    description: 'Vestal is a bilingual prototype for an evidence-linked, reviewable family pedigree. Explore a synthetic case.',
+    description: 'Vestal brings together family history, an editable pedigree, and FHS-7 screening for clinical review.',
   },
   'pt-BR': {},
 };
@@ -84,6 +78,7 @@ const defaultLabels = new Map(labelNodes.map((node) => [node, node.getAttribute(
 const description = document.querySelector('meta[name="description"]');
 const defaultDescription = description.content;
 const title = byId('hero-title');
+const defaultHeroTitle = [...title.childNodes].filter((node) => node.textContent.trim()).map((node) => node.textContent.trim());
 const localeButtons = [...document.querySelectorAll('[data-lang]')];
 const stepButtons = [...document.querySelectorAll('[data-step]')];
 const evidenceFields = ['demo-kicker', 'demo-title', 'demo-body', 'demo-label', 'demo-main', 'demo-detail'].map(byId);
@@ -108,7 +103,7 @@ function selectLocale(locale) {
   currentLocale = locale;
   const dictionary = translations[locale];
   document.documentElement.lang = locale;
-  document.title = locale === 'pt-BR' ? 'Vestal | História familiar com evidência' : 'Vestal | Family history with evidence';
+  document.title = locale === 'pt-BR' ? 'Vestal | História familiar e triagem hereditária' : 'Vestal | Family history and hereditary screening';
   description.content = dictionary.description ?? defaultDescription;
   for (const node of copyNodes) {
     if (node !== title) node.textContent = dictionary[node.dataset.copy] ?? defaultText.get(node);
@@ -116,7 +111,7 @@ function selectLocale(locale) {
   for (const node of labelNodes) {
     node.setAttribute('aria-label', dictionary[node.dataset.label] ?? defaultLabels.get(node));
   }
-  const [first, second] = dictionary.heroTitle ?? ['História familiar,', 'com evidência.'];
+  const [first, second] = dictionary.heroTitle ?? defaultHeroTitle;
   const emphasis = document.createElement('em');
   emphasis.textContent = second;
   title.replaceChildren(first, document.createElement('br'), emphasis);
